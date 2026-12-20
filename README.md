@@ -35,14 +35,15 @@ cmake --build build/cmake --parallel
 3. 按 Esc，依次按 `0vl*`。`0` 到行首，`vl` 选中「你好」，`*` 跳到下一处。用 `n` 和 `N` 来回查找。
 4. 按 `A` 到行尾插入，单按 Control 切到英文，写几个字母。按 Esc，输入 `:wq` 并回车保存退出。
 
-**切换中英文**　在 Insert 或 Search 中单独按下再放开 Control 或 Shift。网页和终端也都支持
-`F2`。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
+**切换中英文**　终端里先把系统输入源切到英文，让 szvim 收到原始按键。按 `i` 进入 Insert
+或按 `/` 进入 Search，单独按下再放开 Control 或 Shift，也可以按 `F2`。Normal 和 Visual
+直接处理 Vim 命令。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
 
 - 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
 - 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
   [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
   用于排除组合键。它不获取其他按键的内容。失焦时暂停，SSH、tmux 和 screen 中不走这条路径。
-- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。系统输入法截获的文字按键仍须先切到英文输入源。
+- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。
 
 | 命令或选项 | 作用 |
 |---|---|

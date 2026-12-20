@@ -107,7 +107,6 @@ Event Keyboard::Csi(const std::string& params, char final) {
     modifier_ = 0;
     return {};
   }
-  if (final == 'u') local_modifiers_ = false;  // native reports take priority
   std::string_view parts(params);
   auto codes = Take(parts, ';');
   auto modifiers = Take(parts, ';');
@@ -119,11 +118,18 @@ Event Keyboard::Csi(const std::string& params, char final) {
   const bool shift = code == 57441 || code == 57447;
   const bool control = code == 57442 || code == 57448;
   if (final == 'u' && (shift || control)) {
+    // An ordinary CSI-u character does not prove that the terminal reports
+    // modifier transitions. Switch away from local sampling only on one.
+    local_modifiers_ = false;
     const bool alone = !(mods & (shift ? 62 : 59));
     if (action == 3) {
       if (std::exchange(modifier_, 0) == code && alone) return {shift ? "Shift" : "Control", {}};
-    } else if (action == 1)
-      modifier_ = !modifier_ && alone ? code : 0;
+    } else if (!alone || (modifier_ && modifier_ != code)) {
+      modifier_ = 0;
+    } else if (action == 1) {
+      // Repeated notifications of the same down edge are idempotent.
+      modifier_ = code;
+    }
     return {};
   }
   modifier_ = 0;
@@ -235,7 +241,7 @@ Event Keyboard::Read([[maybe_unused]] bool accepts_taps) {
   // Insert/Search input. Any byte, focus change or interrupt ends the tap.
   if (local_modifiers_ && focused_ && accepts_taps && tcgetpgrp(STDIN_FILENO) == getpgrp()) {
     ModifierTap tap(Sample());
-    while ((ch = Byte(16)) == -2) {
+    while ((ch = Byte(8)) == -2) {
       auto key = tap.Update(Sample());
       if (!key.empty()) return {key, {}};
     }
