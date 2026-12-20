@@ -225,10 +225,18 @@ MACOS_FLAGS := $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -Iterminal
 MACOS_BIN   := $(APP)/Contents/MacOS/$(APP_NAME)
 IM_INSTALL  := $(HOME)/Library/Input Methods
 
-.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test
+.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test macos-icons
 
 macos: $(APP)
 	@echo "已构建 $(APP)"
+
+# Regenerate the checked-in artwork explicitly, outside normal app builds.
+macos-icons: tools/gen_macos_icon.m
+	mkdir -p $(MACOS_BUILD)
+	xcrun clang -fobjc-arc -framework Cocoa -framework CoreText $< -o $(MACOS_BUILD)/gen_icon
+	$(MACOS_BUILD)/gen_icon $(MACOS_BUILD)
+	iconutil -c icns $(MACOS_BUILD)/icon.iconset -o $(MACOS_BUILD)/icon.icns
+	cp $(MACOS_BUILD)/icon.icns $(MACOS_BUILD)/menuicon.pdf macos/
 
 # Use a separate instance even if the system input method is already running.
 macos-settings: macos
