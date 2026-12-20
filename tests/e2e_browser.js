@@ -123,6 +123,26 @@ const PORT = process.env.E2E_PORT || 8971;
         return el && (el.title || (el.closest("label") || {}).title);
       }));
   check("控件都有悬停说明", hasTitles);
+
+  const initialSize = page.viewportSize();
+  await page.setViewportSize({width: 390, height: 844});
+  check("窄屏标签跟随控件换行", await page.evaluate(() =>
+    document.body.scrollWidth <= innerWidth &&
+    [...document.querySelectorAll(".bar select, .bar input[type=checkbox]")].every(control => {
+      const label = control.closest("label");
+      return label && label.clientHeight <= 36 && label.getBoundingClientRect().right <= innerWidth;
+    })));
+  const toolbarPositions = () => page.evaluate(() =>
+    [".ime-wrap", "#fuzzy", "#paging"].map(selector => {
+      const {x, y} = document.querySelector(selector).getBoundingClientRect();
+      return [x, y];
+    }));
+  const normalPositions = await toolbarPositions();
+  await page.keyboard.press("Control+v");
+  check("窄屏切到块选时工具栏和正文位置稳定", await badge() === "VISUAL BLOCK" &&
+    JSON.stringify(normalPositions) === JSON.stringify(await toolbarPositions()));
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(initialSize);
   await page.evaluate(() => {   // 清场进入后续测试
     const ed = document.getElementById("editor");
     ed.value = ""; ed.dispatchEvent(new Event("input"));
@@ -387,6 +407,13 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.type("nihcuijp ");
   check("小鹤双拼与键面同步", await value() === "北京你好世界" &&
     (await hintFor("c"))?.includes("ao"), await value());
+  await page.keyboard.type("nb]]]]");
+  const xiaoheEnd = await popupText();
+  await page.keyboard.type(".]");
+  check("小鹤双拼在 5/5 停住", xiaoheEnd.includes("5/5页") && await popupText() === xiaoheEnd, xiaoheEnd);
+  const rare = page.locator(".ime-cand").filter({ hasText: /𠽝|U\+20F5D/ });
+  if (await rare.count() === 1) await rare.click();
+  check("缺字提示不改变候选原文", (await value()).endsWith("𠽝"), await value());
   await page.keyboard.press("Escape");
   await page.selectOption("#scheme", "ziranma");
 

@@ -435,6 +435,24 @@ function attach(textarea, opts) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // 少数系统把扩展区汉字绘成空白。仅测量这类单字，选词仍按原索引提交。
+  let candidateMetrics;
+  function candidateLabel(text) {
+    const cp = text.length === 2 && text.codePointAt(0);
+    if (cp >= 0x20000 && cp < 0x40000) {
+      if (candidateMetrics === undefined) {
+        candidateMetrics = document.createElement("canvas").getContext("2d");
+        if (candidateMetrics) candidateMetrics.font = popup.style.font;
+      }
+      if (candidateMetrics) {
+        const box = candidateMetrics.measureText(text);
+        if (box.actualBoundingBoxAscent === 0 && box.actualBoundingBoxDescent === 0)
+          return '<small title="字体缺字，选中仍输入原字">U+' + cp.toString(16).toUpperCase() + "</small>";
+      }
+    }
+    return escapeHtml(text);
+  }
+
   function render() {
     const { composition, caret, path, mappingKeys, items, page, pages, search, reverse } = state;
     if (state.command || state.message)
@@ -455,7 +473,7 @@ function attach(textarea, opts) {
         const attr = mappingKeys.length ? "dyn" : mode === "SEARCH" ? "sc" : "idx";
         html += '<span class="ime-cand" data-' + attr + '="' + i +
           '" style="display:inline-block;max-width:100%;cursor:pointer;margin-right:12px"><small style="color:#999">' +
-          (i + 1) + "</small> " + escapeHtml(text) +
+          (i + 1) + "</small> " + candidateLabel(text) +
           (mappingKeys.length ? " <small>" + escapeHtml(mappingKeys[i]) + "</small>" : "") + "</span>";
       });
       if (pages > 1) html += "<small>" + (page + 1) + "/" + pages + "页</small>";

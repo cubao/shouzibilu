@@ -11,7 +11,12 @@
          margin: 0 auto; padding: 24px 16px; box-sizing: border-box;
          display: flex; flex-direction: column; height: 100%; }
   h1 { font-size: 20px; }
-  .bar { margin: 12px 0; color: #666; font-size: 14px; line-height: 2; }
+  .bar, .controls, .bar label { display: flex; align-items: center; }
+  .bar { margin: 12px 0; color: #666; font-size: 14px; line-height: 2;
+         flex-wrap: wrap; gap: 4px 10px; }
+  .bar label { gap: 4px; white-space: nowrap; }
+  .bar input[type="checkbox"] { margin: 0; }
+  .controls { gap: 7px; }
   select, button { font-size: 14px; }
   .ime-wrap { flex: 1; min-height: 240px; border: 1px solid #ccc; border-radius: 6px;
               overflow: hidden; }
@@ -29,7 +34,7 @@
     /* 等宽字体链：Maple Mono NF CN（web font，1:2），离线退化到 ime-mono 合成 */
     font-family: "Maple Mono NF CN", "ime-mono", Menlo, monospace;
   }
-  #mode { display: inline-block; min-width: 4em; padding: 0 6px; border-radius: 3px;
+  #mode { display: inline-block; min-width: 8em; white-space: nowrap; padding: 0 6px; border-radius: 3px;
           background: #4a90d9; color: #fff; font-size: 12px; text-align: center; }
   #mode.normal { background: #2d8a4e; }
   #mode.visual { background: #7754ad; }
@@ -42,6 +47,11 @@
   }
   details { margin-top: 12px; font-size: 14px; color: #666; }
   h1 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    body { padding: 12px; }
+    h1 { gap: 4px 10px; margin: 6px 0; }
+    .bar { margin: 8px 0 12px; gap: 3px 8px; }
+  }
   .gh-star { font-size: 14px; font-weight: normal; text-decoration: none;
     color: #24292f; background: #f6f8fa; border: 1px solid #d0d7de;
     border-radius: 6px; padding: 2px 10px; }
@@ -76,54 +86,63 @@
   </div>
 </div>
 <div class="bar">
-  键盘:
-  <select id="keyMode" title="按键识别方式&#10;物理键 (e.code)：按键盘物理位置识别，配合布局表翻译成字母——系统键盘布局怎么设都不影响（推荐，可完全屏蔽系统布局）&#10;字母 (e.key)：按系统实际产出的字母识别（系统是 Dvorak 就出 Dvorak 字母）">
-    <option value="physical" selected>物理键 (e.code)</option>
-    <option value="letter">字母 (e.key)</option>
-  </select>
-  布局:
-  <select id="layout" title="物理键模式使用所选布局。导出的 JSON 也可传给 szvim --keyboard-layout">
-    <option value="qwerty" selected>QWERTY</option>
-    <option value="dvorak">Dvorak</option>
-    <option value="dvorak4tzx">Dvorak (mod)</option>
-    <option value="colemak">Colemak</option>
-    <option value="custom" hidden>自定义</option>
-    <option value="load">导入布局…</option>
-    <option value="save">导出布局…</option>
-  </select>
+  <label>键盘
+    <select id="keyMode" title="按键识别方式&#10;物理键 (e.code)：按键盘物理位置识别，配合布局表翻译成字母——系统键盘布局怎么设都不影响（推荐，可完全屏蔽系统布局）&#10;字母 (e.key)：按系统实际产出的字母识别（系统是 Dvorak 就出 Dvorak 字母）">
+      <option value="physical" selected>物理键</option>
+      <option value="letter">系统字母</option>
+    </select>
+  </label>
+  <label>布局
+    <select id="layout" title="物理键模式使用所选布局。导出的 JSON 也可传给 szvim --keyboard-layout">
+      <option value="qwerty" selected>QWERTY</option>
+      <option value="dvorak">Dvorak</option>
+      <option value="dvorak4tzx">Dvorak (mod)</option>
+      <option value="colemak">Colemak</option>
+      <option value="custom" hidden>自定义</option>
+      <option value="load">导入布局…</option>
+      <option value="save">导出布局…</option>
+    </select>
+  </label>
   <input type="file" id="layoutFile" accept=".json" hidden>
-  虚拟键盘:
-  <select id="vkb" title="触屏虚拟键盘（底部中间手柄上拉展开，键面随布局表渲染）&#10;自动：触屏设备显示上拉手柄&#10;开：总是显示（桌面端可用鼠标点字）&#10;关：隐藏&#10;Shift/Ctrl 为 sticky 单发；中/EN 键切换输入法；长按 ←/→ = Home/End；触屏打开时屏蔽系统键盘">
-    <option value="auto" selected>自动</option>
-    <option value="on">开</option>
-    <option value="off">关</option>
-  </select>
-  方案:
-  <select id="scheme" title="选择双拼方案或全拼。你好在自然码下输入 nihk，小鹤下输入 nihc，全拼为 nihao">
-    <option value="ziranma">双拼 · 自然码</option>
-  </select>
-  <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字，gv 重选&#10;. 重复上次修改（如 ciw 输入文字再按 Esc）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
-  <label title=":set nu! 切换行号"><input type="checkbox" id="lineNumbers" checked> 行号</label>
-  <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
-  <br />
+  <label>虚拟键盘
+    <select id="vkb" title="触屏虚拟键盘（底部中间手柄上拉展开，键面随布局表渲染）&#10;自动：触屏设备显示上拉手柄&#10;开：总是显示（桌面端可用鼠标点字）&#10;关：隐藏&#10;Shift/Ctrl 为 sticky 单发；中/EN 键切换输入法；长按 ←/→ = Home/End；触屏打开时屏蔽系统键盘">
+      <option value="auto" selected>自动</option>
+      <option value="on">开</option>
+      <option value="off">关</option>
+    </select>
+  </label>
+  <label>方案
+    <select id="scheme" title="选择双拼方案或全拼。你好在自然码下输入 nihk，小鹤下输入 nihc，全拼为 nihao">
+      <option value="ziranma">双拼 · 自然码</option>
+    </select>
+  </label>
+  <div class="controls">
+    <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字，gv 重选&#10;. 重复上次修改（如 ciw 输入文字再按 Esc）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
+    <label title=":set nu! 切换行号"><input type="checkbox" id="lineNumbers" checked> 行号</label>
+    <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
+  </div>
   <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 字符、行或块选择 / SEARCH 查找 / COMMAND 命令">…</span>
   <label title="模糊音：z=zh、c=ch、s=sh、in=ing、en=eng 混同匹配"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
-  符号:
-  <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
-    <option value="zh">中文符号</option>
-    <option value="en">英文符号</option>
-    <option value="tw">繁体符号</option>
-  </select>
-  翻页:
-  <select id="paging" title="候选翻页键（仅在拼音输入中生效；PgUp/PgDn 总是可用）&#10;空缓冲时 , 是动态词触发（需空白/换行/文首之后，,check → ✅）">
-    <option value=",." selected>, . 和 [ ]</option>
-    <option value="-=">- =</option>
-    <option value="pg">仅 PgUp/PgDn</option>
-  </select>
-  <button id="exportBtn" title="导出调频与自造词学习数据（JSON 文件）">导出</button>
-  <button id="importBtn" title="导入学习数据（JSON 数组，与导出格式一致）">导入</button>
-  <button id="clearBtn" title="清空全部调频与自造词学习数据（localStorage）">清空学习</button>
-  <button id="resetBtn" title="恢复编辑器初始介绍文字（当前内容会被覆盖，可先复制保存）">重置</button>
+  <label>符号
+    <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
+      <option value="zh">中文符号</option>
+      <option value="en">英文符号</option>
+      <option value="tw">繁体符号</option>
+    </select>
+  </label>
+  <label>翻页
+    <select id="paging" title="候选翻页键（仅在拼音输入中生效；PgUp/PgDn 总是可用）&#10;空缓冲时 , 是动态词触发（需空白/换行/文首之后，,check → ✅）">
+      <option value=",." selected>, . 和 [ ]</option>
+      <option value="-=">- =</option>
+      <option value="pg">仅 PgUp/PgDn</option>
+    </select>
+  </label>
+  <div class="controls">
+    <button id="exportBtn" title="导出调频与自造词学习数据（JSON 文件）">导出</button>
+    <button id="importBtn" title="导入学习数据（JSON 数组，与导出格式一致）">导入</button>
+    <button id="clearBtn" title="清空全部调频与自造词学习数据（localStorage）">清空学习</button>
+    <button id="resetBtn" title="恢复编辑器初始介绍文字（当前内容会被覆盖，可先复制保存）">重置</button>
+  </div>
   <input type="file" id="importFile" accept=".json" style="display:none">
 </div>
 <textarea id="editor" autocomplete="off" autocorrect="off" autocapitalize="off"
@@ -168,7 +187,7 @@ const buildInfoEl = document.getElementById("buildInfo");
 
 // 版本戳：make wasm 时由 tools/stamp_build.py 写入（日期 + commit 短哈希），
 // 页面上明示构建版本，避免 CDN/浏览器缓存导致新旧混用却看不出来。
-const BUILD_INFO = "2026-12-20 2c0fe9f";
+const BUILD_INFO = "2026-12-20 0f50033";
 buildInfoEl.textContent = BUILD_INFO || "开发版";
 
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
