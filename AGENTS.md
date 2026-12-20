@@ -49,7 +49,7 @@ make pip-test      # 构建并安装本地 wheel，在隔离环境验证 Python 
 make regression    # 排序回归，含无 LM 和有 LM 两组
 make dict          # 由 data/msime-pinyin.db 重建词典（先 msime-dict-download）
 make wasm && make smoke   # wasm 构建 + node 冒烟
-make npm && make npm-test # 组装/自测 npm 包；发布 make npm-publish
+make npm-dry-run   # 打包并离线安装自测，演练本地发布
 make e2e           # Chromium 测试网页、虚拟键盘、npm 挂载（缺依赖会 SKIP）
 make macos         # macOS 输入法（make macos-install 安装）
 ```
@@ -59,8 +59,10 @@ make macos         # macOS 输入法（make macos-install 安装）
 
 ## 发布清单
 
-1. `npm/package.json` 升版本（semver）；`make npm npm-test` 自测；
-   `make npm-publish`（官方 registry，granular token 已配置）。
+1. PyPI 和 npm 分别在 `pyproject.toml` 和 `npm/package.json` 升版本。
+   合入远端 `dev` 后用 `make check_releases` 演练。正式发布用
+   `make release_to_pypi` 或 `make release_to_npm`，详见 README「发布」。
+   npm 也可在登录官方源后用 `make npm-publish` 从本地发布，同一版本只选一条路径。
 2. `make wasm`（会顺带把版本戳 `tools/stamp_build.py` 写进 index.html 的
    BUILD_INFO，页面右上方展示构建日期+commit，用户可辨认缓存新旧）。
 3. wasm 产物（`wasm/naive_pinyin.{js,mjs,wasm}`）与词典/模型紧凑档都是

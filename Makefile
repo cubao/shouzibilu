@@ -54,7 +54,7 @@ all: native
 native: $(RUN_TESTS) vim
 
 # 单文件终端编辑器。内置词表、紧凑 bigram、双拼和键盘布局，不依赖运行目录。
-.PHONY: vim vim-test vim-dist npm-pack
+.PHONY: vim vim-test vim-dist npm-pack npm-dry-run
 VIM := $(NATIVE_DIR)/szvim
 TTY_SRCS := $(wildcard terminal/*.cc)
 TTY_OBJS := $(patsubst terminal/%.cc,$(NATIVE_DIR)/tty_%.o,$(TTY_SRCS))
@@ -157,6 +157,9 @@ e2e: npm
 # ---- npm 包 @cubao/naive-pinyin ----
 # 组装 npm/ 目录（产物拷入, 静态文件已在库中）, 发布见 README
 NPM_DIR := npm
+NPM_REGISTRY := https://registry.npmjs.org
+NPM_TARBALL = ./dist/cubao-naive-pinyin-$(shell node -p 'require("./npm/package.json").version').tgz
+NPM_PUBLISH = npm publish "$(NPM_TARBALL)" --ignore-scripts --access public --registry=$(NPM_REGISTRY)
 
 npm: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
 	cp $(WASM_OUT) $(WASM_ESM) $(WASM_DIR)/naive_pinyin.wasm $(NPM_DIR)/
@@ -172,14 +175,29 @@ npm-test: npm
 npm-pack: npm-test
 	mkdir -p dist
 	cd $(NPM_DIR) && npm pack --pack-destination ../dist
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	  npm install --prefix "$$tmp" --offline --ignore-scripts --no-save --no-audit --no-fund "$(abspath $(NPM_TARBALL))"; \
+	  node $(NPM_DIR)/test.js "$$tmp"
 
-# 发布到官方 registry（全局默认是 npmmirror 只读镜像, 禁止发布, 必须显式覆盖;
-# scoped 包默认私有, 需 --access public; ~/.npmrc 的 granular token 已绕过 2FA, 无需 OTP）
-NPM_REGISTRY := https://registry.npmjs.org
+# 用同一份已安装验证的压缩包，避免选中 dist/ 中的其他版本或误发到镜像。
+npm-dry-run: npm-pack
+	$(NPM_PUBLISH) --dry-run
 
-npm-publish: npm
-	cd $(NPM_DIR) && npm pack --dry-run --registry=$(NPM_REGISTRY)
-	cd $(NPM_DIR) && npm publish --access public --registry=$(NPM_REGISTRY)
+npm-publish: npm-pack
+	$(NPM_PUBLISH)
+
+# GitHub Actions 发布远端 dev 的内容。两种包独立发版，普通 push 不发布。
+.PHONY: check_releases release_to_pypi release_to_npm
+RELEASE_REF := --repo cubao/shouzibilu --ref dev
+check_releases:
+	gh workflow run wheels.yml $(RELEASE_REF) -f publish=false
+	gh workflow run npm.yml $(RELEASE_REF) -f publish=false
+
+release_to_pypi:
+	gh workflow run wheels.yml $(RELEASE_REF) -f publish=true
+
+release_to_npm:
+	gh workflow run npm.yml $(RELEASE_REF) -f publish=true
 
 # 浏览器 demo（index.html 在仓库根, 与 GitHub Pages 同构; no-store 禁缓存)
 demo: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json

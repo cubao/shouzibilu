@@ -28,3 +28,20 @@ wheel.packages = ["python/shouzibilu"]
 wheel.license-files = ["LICENSE", "NOTICE.md", "third_party/nanobind-LICENSE.txt"]
 sdist.exclude = ["macos", ".nojekyll", ".github", "npm", "wasm/*.wasm", "wasm/*.js", "wasm/*.mjs", "AGENTS.md", "discussion.md", "*.html", "*.js"]
 sdist.include = ["data/naive_pinyin.dict.txt", "data/naive_pinyin.bigram.bin", "wasm/ziranma.json", "data/keyboard-layouts.json"]
+
+# Native runners can exercise the installed terminal as well as the extension.
+[tool.cibuildwheel]
+archs = ["native"]
+build = "cp3{9,10,11,12,13,14,15}-*"
+skip = "*-musllinux_*"
+test-command = [
+  'python "{project}/tests/python_test.py"',
+  'python "{project}/tests/terminal_test.py" szvim',
+]
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

@@ -278,6 +278,58 @@ macOS 的 Makefile 默认用 `xcrun` 选择 SDK。若用其他构建工具遇到
 可先 `export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)`。
 未安装 emsdk 时，`make demo` 和 `make npm` 可直接使用仓库内的 WASM。
 
+## 发布
+
+两个包独立发版。GitHub Actions 只在手动选择远端 `dev`、勾选 `publish` 且构建和测试均通过后上传。
+推送分支、打标签、提 PR 都不会发布。请先把工作流和要发布的版本合入 `dev`。
+
+### 首次配置
+
+在 [GitHub Environments](https://github.com/cubao/shouzibilu/settings/environments)
+为 `pypi` 和 `npm` 分别选择 **Selected branches and tags**，只添加分支 `dev`。
+两个发布任务均通过 OIDC 取得短期凭证，无需在 GitHub 保存包仓库令牌。
+
+| Trusted Publisher 字段 | PyPI | npm |
+|---|---|---|
+| 项目或包 | `shouzibilu` | `@cubao/naive-pinyin` |
+| Owner / Organization | `cubao` | `cubao` |
+| Repository | `shouzibilu` | `shouzibilu` |
+| Workflow 文件名 | `wheels.yml` | `npm.yml` |
+| Environment | `pypi` | `npm` |
+
+- PyPI 首次发布前在 [Trusted Publisher Management](https://pypi.org/manage/account/publishing/)
+  添加 GitHub pending publisher。已有项目在项目的 Publishing 页面配置。
+- 在 [npm 包设置](https://www.npmjs.com/package/@cubao/naive-pinyin/access) 的 Trusted Publisher
+  选择 GitHub Actions，允许 `npm publish`。也可按 [npm 文档](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+  用有写权限且已启用双因素认证的账号执行以下命令。
+
+```sh
+npm trust github @cubao/naive-pinyin --repo=cubao/shouzibilu \
+  --file=npm.yml --env=npm --allow-publish --registry=https://registry.npmjs.org
+```
+
+### 每次发版
+
+先更新对应的版本号，Python 在 `pyproject.toml`，npm 在 `npm/package.json`。
+发布 npm 前确认仓库内的 WASM 已更新。登录 GitHub CLI 后可用以下命令，
+也可在 [Wheels](https://github.com/cubao/shouzibilu/actions/workflows/wheels.yml)
+或 [npm](https://github.com/cubao/shouzibilu/actions/workflows/npm.yml) 页面点 **Run workflow**。
+
+```sh
+make check_releases    # 两个工作流都只构建和测试，产物保留 7 天
+make release_to_pypi   # 只发布 Python 包
+make release_to_npm    # 只发布 npm 包
+```
+
+Wheels 从同一个源码包构建 Linux 和 macOS 的 x86-64、ARM64 wheel，覆盖 CPython 3.9–3.15。
+每个 wheel 都会安装到隔离环境，运行 Python API 和 `szvim` 伪终端测试。PR 每个平台只测 3.12。
+重跑同一次发布可补齐缺失文件，PyPI 已有的文件会跳过。代码变化后须换新版本。
+
+npm 先离线安装并测试实际的 `.tgz`，再上传同一文件。也可以选择本地发版，
+先用 `make npm-dry-run` 演练，用 `npm whoami --registry=https://registry.npmjs.org`
+检查登录状态，必要时运行 `npm login --registry=https://registry.npmjs.org`。
+确认版本后运行 `make npm-publish`。同一个版本只需发布一次。
+
 ## 水杉词库与排序
 
 词表与语言模型锁定到水杉官方 [dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。

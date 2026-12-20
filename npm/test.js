@@ -1,7 +1,24 @@
-// npm 包封装自测：node npm/test.js
+// node npm/test.js [临时安装目录]。打包后从用户实际安装的入口再跑一遍。
 "use strict";
-const { createEngine, ziranma } = require("./index.js");
 const strict = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const installed = process.argv[2];
+const load = installed
+  ? require("node:module").createRequire(path.resolve(installed, "package.json"))
+  : require;
+const entry = installed ? "@cubao/naive-pinyin" : "./index.js";
+const { createEngine, ziranma, imeEditor, attachVim } = load(entry);
+
+if (installed) {
+  const root = path.dirname(load.resolve(entry));
+  const pkg = require(path.join(root, "package.json"));
+  strict.equal(pkg.version, require("./package.json").version);
+  strict.equal(pkg.repository.url, "git+https://github.com/cubao/shouzibilu.git");
+  for (const file of [...pkg.files, "LICENSE"]) {
+    strict.ok(require("node:fs").existsSync(path.join(root, file)), "缺少 " + file);
+  }
+}
 
 function assert(cond, msg) {
   if (!cond) throw new Error("断言失败: " + msg);
@@ -48,7 +65,6 @@ function assert(cond, msg) {
          "segment 主切分路径");
 
   // imeEditor 导出（Node 下只加载不 attach，不碰 DOM）
-  const { imeEditor } = require("./index.js");
   assert(imeEditor && typeof imeEditor.attach === "function" &&
          imeEditor.LAYOUTS.dvorak4tzx && imeEditor.DEFAULT_MAPPINGS[",check"],
          "imeEditor 导出可用");
@@ -65,9 +81,8 @@ function assert(cond, msg) {
   for (const value of [{}, {KeyA: ["a"]}, {bad: ["1", "2"]}, {Space: [" ", "x"]}])
     strict.throws(() => imeEditor.layoutTable(value));
 
-  const { attachVim } = require("./index.js");
   assert(typeof attachVim === "function", "attachVim 可用");
-  const browser = await import("./browser.mjs");
+  const browser = await import(installed ? pathToFileURL(load.resolve(entry + "/browser")) : "./browser.mjs");
   assert(typeof browser.attachVim === "function" && typeof global.ImeEditor === "undefined",
          "服务端可导入浏览器入口，不修改 Node 全局对象");
   const editor = imeEditor.createSession(() => engine);
