@@ -29,7 +29,7 @@ make macos-install  # 安装或更新 ~/Library/Input Methods/Shouzibilu.app 并
 |---|---|---|
 | 输入 | 全拼或九种双拼，含自然码、小鹤、微软等 | `--full`、`--shuangpin`、`--ziranma` |
 | 输入 | 跟随系统、QWERTY、Dvorak、Dvorak (Mod)、Colemak 或载入自定义 JSON，支持导出内置布局 | `--keyboard-layout`（含别名）、`--export-layout` |
-| 输入 | 启动时用英文、二元语言模型、候选数上限、逗号动态词 | `--english`、`--no-lm` 及输入法选项 |
+| 输入 | 启动时用英文、二元语言模型、候选数上限、每行候选、逗号动态词 | `--english`、`--no-lm` 及输入法选项 |
 | Vim 编辑 | 打开快捷键、初始范围、行号和 Tab 展开 | 浮窗选项，后两项也可在会话中用 `:set` 调整 |
 | 工具 | 用已应用的配置查询候选 JSON、打开配置目录 | `--query` |
 | 工具 | 注册、启用、选中、停用输入源，退出服务 | `--install` / `--register-input-source`、`--enable-input-source`、`--select-input-source`、`--disable-input-source`、`--quit` |
@@ -38,6 +38,10 @@ make macos-install  # 安装或更新 ~/Library/Input Methods/Shouzibilu.app 并
 默认全拼、跟随系统键盘布局。指定布局后，按物理键位映射拼音、英文和 Vim 命令，
 粘贴内容保持原样。自定义键位表与 [szvim 格式](../README.md#选择双拼和键盘布局) 相同，
 只需列出相对 QWERTY 的改动。载入后请保留原文件，设置里记录的是路径。
+
+**设置 → 输入 → 每行候选** 控制常规输入的列数，可选 1–10 个，默认 9 个。
+点「应用设置」后开始下一次组字即可看到变化。「候选数量上限」控制一次查询返回的总数。
+Vim 浮窗和 szvim 仍然每页显示 9 个候选。
 
 点「应用设置」后会先验证配置、加载引擎，再原子写入配置文件。正在运行的服务会重读设置，
 新浮窗采用新的初始编辑选项。已有的自定义双拼码表会显示为「沿用 config.json 的双拼配置」，
@@ -153,7 +157,7 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 |---|---|
 | 字母 / `'` | 组码（`'` 为音节分隔符） |
 | 空格 / Tab / `1` | 上屏高亮行第 1 列 |
-| `2` `3` `4` `5` | 上屏高亮行第 2-5 列 |
+| `2`–`9`、`0` | 选择高亮行的对应列，`0` 选择第 10 列。该列没有候选时忽略 |
 | ↑ / ↓ / `,` / `.` | 高亮行逐行移动（整行蓝底，窗口自动滚动） |
 | ← / → | 组词光标按音节边界移动（查询只取光标前缀，供逐字/词确认） |
 | Home / End | 组词光标到首 / 末音节边界 |
@@ -165,9 +169,8 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 | 标点 `，。？！；：（）【】《》` | 组字时顶上屏高亮行首列，再插对应中文标点 |
 | Cmd/Ctrl/Opt 组合键 | 除打开 Vim 的快捷键外，交给应用 |
 
-候选窗：5 列 × 4 行自绘网格，跟随光标（行矩形定位）；光标行距屏幕
-底边不足一个面板高时自动翻转到行上方，不遮挡文本。6 7 8 9 0 在
-组字时不作选词键（吞掉）。
+候选窗每页最多显示 4 行，默认每行 9 个，随光标移动。
+光标行距屏幕底边不足一个面板高时自动翻转到行上方。
 
 ## 学习新词（与 web 版同语义）
 
@@ -212,6 +215,7 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
     "english": false,
     "no_lm": false,
     "max_candidates": 200,
+    "candidate_columns": 9,
     "dynamic_comma": false,
     "vim_shortcut": "⌃⇧V",
     "vim_scope": "auto",

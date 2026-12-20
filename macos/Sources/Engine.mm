@@ -104,6 +104,15 @@ withIntermediateDirectories:YES
   return ![value isKindOfClass:NSNumber.class] || [value boolValue];
 }
 
++ (NSInteger)candidateColumnsForConfiguration:(NSDictionary*)configuration {
+  NSNumber* value = configuration[@"candidate_columns"];
+  if (![value isKindOfClass:NSNumber.class] ||
+      CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())
+    return 9;
+  NSInteger count = value.integerValue;
+  return count >= 1 && count <= 10 && value.doubleValue == count ? count : 9;
+}
+
 - (BOOL)load:(NSDictionary*)settings persist:(BOOL)persist error:(NSError**)error {
   NSString* layout = settings[@"keyboard_layout"];
   if (!layout) layout = @"system";

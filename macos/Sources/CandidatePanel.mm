@@ -3,25 +3,25 @@
 // Distributed under the GPL-3.0; see LICENSE.
 #import "CandidatePanel.h"
 
-static const NSInteger kCols = 5;       // 每行 5 个候选
+#include <vector>
+
 static const CGFloat kRowHeight = 30;
 static const CGFloat kPadH = 10;        // 面板左右内边距
 static const CGFloat kPadV = 6;         // 面板上下内边距
-static const CGFloat kColGap = 18;      // 列间距
+static const CGFloat kColGap = 12;      // 列间距
 static const CGFloat kKeyHintWidth = 20;  // 列选择键提示宽度
 static const CGFloat kFontSize = 18;
 static const CGFloat kCornerRadius = 8;
 
-// 列选择键提示：第 1 列空格（1 也行），其后 2 3 4 5（与控制器一致）。
-static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
-
 @interface SZBCandidateView : NSView
 @property(nonatomic) NSArray<NSArray<NSString*>*>* rows;
 @property(nonatomic) NSInteger highlightRow;  // 窗口内下标，-1 = 无
-- (NSSize)idealSize;
+- (NSSize)sizeForWidth:(CGFloat)width;
 @end
 
-@implementation SZBCandidateView
+@implementation SZBCandidateView {
+  std::vector<CGFloat> _widths;
+}
 
 - (BOOL)isFlipped {
   return YES;  // 第 0 行画在顶部
@@ -55,24 +55,36 @@ static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
   };
 }
 
-// 列宽取本窗口最宽候选（等宽网格，竖向对齐）。
-- (CGFloat)columnWidth {
-  CGFloat maxText = 0;
+// 每列按本列最宽的候选对齐。长句只占一列，多列时仍须留在当前屏幕内。
+- (NSSize)sizeForWidth:(CGFloat)width {
+  _widths.clear();
+  NSDictionary* attrs = self.textAttrs;
   for (NSArray<NSString*>* row in _rows) {
-    for (NSString* text in row) {
-      NSSize s = [text sizeWithAttributes:[self textAttrs]];
-      maxText = MAX(maxText, s.width);
-    }
+    if (row.count > _widths.size()) _widths.resize(row.count);
+    for (NSUInteger i = 0; i < row.count; ++i)
+      _widths[i] = MAX(_widths[i], ceil([row[i] sizeWithAttributes:attrs].width) + kKeyHintWidth);
   }
-  return ceil(maxText) + kKeyHintWidth;
-}
-
-- (NSSize)idealSize {
-  if (_rows.count == 0) return NSZeroSize;
-  CGFloat colW = [self columnWidth];
-  CGFloat w = kPadH * 2 + colW * kCols + kColGap * (kCols - 1);
-  CGFloat h = kPadV * 2 + kRowHeight * _rows.count;
-  return NSMakeSize(ceil(w), ceil(h));
+  if (_widths.empty()) return NSZeroSize;
+  CGFloat spacing = 2 * kPadH + (_widths.size() - 1) * kColGap;
+  CGFloat available = MAX(0, width - spacing);
+  // 短列用实际宽度，剩下的宽度均分给仍放不下的长列。
+  CGFloat cap = floor(available / _widths.size());
+  for (size_t pass = 0; pass < _widths.size(); ++pass) {
+    CGFloat rest = available;
+    size_t wide = 0;
+    for (CGFloat w : _widths) {
+      if (w > cap) ++wide;
+      else rest -= w;
+    }
+    if (!wide || floor(rest / wide) <= cap) break;
+    cap = floor(rest / wide);
+  }
+  CGFloat total = spacing;
+  for (CGFloat& w : _widths) {
+    w = MIN(w, cap);
+    total += w;
+  }
+  return NSMakeSize(total, kPadV * 2 + kRowHeight * _rows.count);
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -82,7 +94,6 @@ static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
                                    xRadius:kCornerRadius
                                    yRadius:kCornerRadius] fill];
 
-  CGFloat colW = [self columnWidth];
   for (NSInteger r = 0; r < (NSInteger)_rows.count; r++) {
     NSRect rowRect = NSMakeRect(kPadH - 4, kPadV + r * kRowHeight,
                                 self.bounds.size.width - (kPadH - 4) * 2,
@@ -95,15 +106,20 @@ static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
                                        yRadius:5] fill];
     }
     NSArray<NSString*>* row = _rows[r];
-    for (NSInteger c = 0; c < (NSInteger)row.count && c < kCols; c++) {
-      CGFloat x = kPadH + c * (colW + kColGap);
+    CGFloat x = kPadH;
+    for (NSUInteger c = 0; c < row.count && c < _widths.size(); ++c) {
+      NSString* hint = c ? [NSString stringWithFormat:@"%lu", (unsigned long)((c + 1) % 10)] : @"␣";
       CGFloat textY = kPadV + r * kRowHeight +
                       (kRowHeight - kFontSize) / 2 - 2;  // 视觉垂直居中
-      [kKeyHints[c] drawAtPoint:NSMakePoint(x, textY + 3)
+      [hint drawAtPoint:NSMakePoint(x, textY + 3)
                  withAttributes:hl ? [self highlightHintAttrs]
                                    : [self hintAttrs]];
-      [row[c] drawAtPoint:NSMakePoint(x + kKeyHintWidth, textY)
-           withAttributes:hl ? [self highlightTextAttrs] : [self textAttrs]];
+      NSRect box = NSMakeRect(x + kKeyHintWidth, textY, MAX(0, _widths[c] - kKeyHintWidth),
+                              kRowHeight);
+      [row[c] drawWithRect:box
+                   options:NSStringDrawingTruncatesLastVisibleLine | NSStringDrawingUsesLineFragmentOrigin
+                attributes:hl ? self.highlightTextAttrs : self.textAttrs];
+      x += _widths[c] + kColGap;
     }
   }
 }
@@ -135,14 +151,10 @@ static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
           highlightRow:(NSInteger)highlightRow {
   _view.rows = rows;
   _view.highlightRow = highlightRow;
-  NSSize size = [_view idealSize];
-  [self setContentSize:size];
-  _view.frame = NSMakeRect(0, 0, size.width, size.height);
   [_view setNeedsDisplay:YES];
 }
 
 - (void)showAtCaretRect:(NSRect)rect {
-  NSSize size = self.frame.size;
   // 夹到光标所在屏幕的可见区域
   NSScreen* screen = [NSScreen mainScreen];
   for (NSScreen* s in [NSScreen screens]) {
@@ -152,6 +164,8 @@ static NSString* const kKeyHints[kCols] = {@"␣", @"2", @"3", @"4", @"5"};
     }
   }
   NSRect vf = screen.visibleFrame;
+  NSSize size = [_view sizeForWidth:NSWidth(vf) - 8];
+  [self setContentSize:size];
   NSPoint origin;
   origin.x = MIN(MAX(rect.origin.x, vf.origin.x + 4),
                  vf.origin.x + vf.size.width - size.width - 4);

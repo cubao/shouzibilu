@@ -3,8 +3,8 @@
 // IMKCandidates 在 macOS 26 上候选文字完全不渲染（实测：改字体/前景色/
 // 背景色均无效，面板只剩框），弃用，学 Squirrel 自绘。
 //
-// 布局：5 列 × 最多 4 行；行级高亮（整行蓝底）。
-// 列选择键提示：第 1 列 ␣（空格），其后 2 3 8 9。
+// 布局：可配置 1–10 列，最多 4 行；行级高亮（整行蓝底）。
+// 列选择键提示：第 1 列 ␣（空格），其后 2–9，0 选第 10 列。
 //
 // Distributed under the GPL-3.0; see LICENSE.
 #import <Cocoa/Cocoa.h>
@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SZBCandidatePanel : NSPanel
 
-// rows: 本窗口要显示的行，每行是至多 5 个候选文本（不足留空）。
+// rows: 本窗口要显示的行，每行按设置中的列数排列，末行可不足。
 // highlightRow: 窗口内的高亮行下标（0-based，-1 = 无高亮）。
 - (void)updateWithRows:(NSArray<NSArray<NSString*>*>*)rows
           highlightRow:(NSInteger)highlightRow;

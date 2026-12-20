@@ -85,7 +85,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_scope, *_shortcut;
+  NSPopUpButton *_scheme, *_layout, *_scope, *_shortcut, *_columns;
   NSButton *_english, *_lm, *_comma, *_numbers, *_expand, *_export, *_apply;
   NSTextField *_limit, *_message, *_query, *_layoutInfo;
   NSTextView* _result;
@@ -159,7 +159,14 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _limit = [NSTextField textFieldWithString:@"200"];
   _limit.frame = NSMakeRect(134, 130, 78, 25);
   [page addSubview:_limit];
-  Caption(page, @"常规输入每行 5 个，Vim 每页 9 个。", NSMakeRect(226, 134, 300, 25), YES);
+  Caption(page, @"每行候选", NSMakeRect(247, 133, 72, 22));
+  _columns = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(315, 128, 92, 29) pullsDown:NO];
+  for (NSInteger n = 1; n <= 10; ++n)
+    Item(_columns, [NSString stringWithFormat:@"%ld 个", (long)n], @(n));
+  [_columns setAccessibilityLabel:@"每行候选"];
+  _columns.toolTip = @"常规输入用数字键选择对应的列，0 选第 10 列。Vim 浮窗每页 9 个。";
+  [page addSubview:_columns];
+  Caption(page, @"Vim 每页 9 个", NSMakeRect(417, 134, 120, 24), YES);
   _english = Check(page, @"启动时使用英文", 178);
   _lm = Check(page, @"使用二元语言模型优化整句候选", 213);
   _comma = Check(page, @"用逗号触发动态词", 248);
@@ -215,7 +222,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
 - (void)helpPage:(NSView*)page {
   NSTextView* help = Output(page, NSMakeRect(8, 0, 536, 327));
   help.string = [@"常规输入\n"
-                  "小写字母组码。空格或 1–5 选词，↑↓ 移行，←→ 改组词位置。\n"
+                  "小写字母组码，↑↓ 移行，←→ 改组词位置。\n"
+                  "空格或 1 选首列，2–9 选对应列，0 选第 10 列。每行数量可在「输入」里设置。\n"
                   "单按 Shift 切换中英文，回车输入编码原文，Esc 清除组字。\n\n"
                   "Vim 编辑\n"
                   "i 插入，Esc 返回普通模式，hjkl 移动，v 选择，u 撤销。\n"
@@ -266,6 +274,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   [self setLayout:config[@"keyboard_layout"]];
   id limit = config[@"max_candidates"];
   _limit.integerValue = [limit isKindOfClass:NSNumber.class] ? [limit integerValue] : 200;
+  Select(_columns, @([SZBLEngine candidateColumnsForConfiguration:config]));
   _english.state = Flag(config[@"english"]);
   _comma.state = Flag(config[@"dynamic_comma"]);
   _lm.state = [SZBLEngine usesLanguageModel:config];
@@ -341,6 +350,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   config[@"shuangpin"] = _scheme.selectedItem.representedObject;
   config[@"keyboard_layout"] = _layout.selectedItem.representedObject;
   config[@"max_candidates"] = @(limit);
+  config[@"candidate_columns"] = _columns.selectedItem.representedObject;
   config[@"english"] = @(_english.state == NSControlStateValueOn);
   config[@"no_lm"] = @(_lm.state != NSControlStateValueOn);
   if (_lm.state == NSControlStateValueOn && ![SZBLEngine usesLanguageModel:config]) {

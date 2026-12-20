@@ -5,7 +5,7 @@
 //
 // 交互（与 web 版 ime-editor.js 语义对齐）：
 //   字母/'      追加输入
-//   空格/Tab/1  上屏高亮行第 1 列；2 3 4 5 上屏第 2-5 列
+//   空格/Tab/1  上屏高亮行第 1 列；2–9 选择对应列，0 选第 10 列
 //   ↑↓ / , .    高亮行 ±1（整行蓝底，跨窗口自动滚动）
 //   ← / →       组词光标按音节边界左/右移（查询只取光标前缀，
 //               供逐字/逐词确认造词）；Home/End 到首/末边界
@@ -29,8 +29,7 @@
 
 // 虚拟键码 kVK_* 来自 HIToolbox/Events.h（已由 InputMethodKit 头引入）。
 
-static const NSInteger kCols = 5;         // 每行候选数（列选择键 ␣/1 2 3 4 5）
-static const NSInteger kVisibleRows = 4;  // 候选窗可见行数（每页 5×4=20）
+static const NSInteger kVisibleRows = 4;  // 候选窗可见行数
 
 // 中文标点映射（web 版 PUNCT 表的 macOS 简化版）。
 static NSString* MapPunct(unichar ch) {
@@ -56,7 +55,8 @@ static NSString* MapPunct(unichar ch) {
   SZBCandidatePanel* _panel;       // 懒创建的自绘候选窗
   NSMutableString* _buffer;        // 原始输入（小写字母与 '；动态词模式以 , 开头）
   NSArray<NSDictionary*>* _candidateData;
-  NSInteger _selectedRow;          // 高亮行（全局行号，每行 kCols 个）
+  NSInteger _columns;              // 当前候选窗的列数，按屏上所示选词
+  NSInteger _selectedRow;          // 高亮行（全局行号）
   NSInteger _rowStart;             // 候选窗首行（全局行号）
   NSInteger _caret;                // 组词光标（buffer 内下标，查询只取前缀）
   NSArray<NSNumber*>* _boundaries; // 音节边界（caret 左右移动的站位）
@@ -239,17 +239,17 @@ static NSString* MapPunct(unichar ch) {
       return YES;
   }
 
-  // 列选择：1-5 = 第 1-5 列（空格 = 第 1 列）
-  if (ch >= '1' && ch <= '5') {
+  // 数字键只选当前行，越界不能选中下一行的词。
+  if (ch >= '0' && ch <= '9') {
+    NSInteger column = ch == '0' ? 9 : ch - '1';
+    if (column >= _columns) return YES;
     if (_candidateData.count == 0) {
       [self commitLiteral:client];
       return passThrough();  // 无候选：原文上屏，数字透给应用
     }
-    [self commitColumn:(ch - '1') client:client];
+    [self commitColumn:column client:client];
     return YES;
   }
-  // 其余数字键（6 7 8 9 0）：组字时吞掉
-  if (ch >= '0' && ch <= '9') return YES;
   // , . 高亮行 ∓1（有候选时）；无候选按标点处理
   if ((ch == ',' || ch == '.') && _candidateData.count > 0) {
     [self moveRowBy:(ch == ',') ? -1 : 1 client:client];
@@ -266,7 +266,7 @@ static NSString* MapPunct(unichar ch) {
     if (_dynamicMode) {
       [self commitDynamicFallback:client];
     } else if (_candidateData.count) {
-      [self commitCandidateAtIndex:_selectedRow * kCols client:client];
+      [self commitCandidateAtIndex:_selectedRow * _columns client:client];
     } else {
       [self commitLiteral:client];
     }
@@ -275,7 +275,7 @@ static NSString* MapPunct(unichar ch) {
   }
   // 其余字符：顶上屏首选/原文，字符透给应用
   if (_candidateData.count && !_dynamicMode) {
-    [self commitCandidateAtIndex:_selectedRow * kCols client:client];
+    [self commitCandidateAtIndex:_selectedRow * _columns client:client];
   } else {
     [self commitLiteral:client];
   }
@@ -304,6 +304,7 @@ static NSString* MapPunct(unichar ch) {
 
 - (void)updateComposition:(id<IMKTextInput, NSObject>)client {
   [self showMarkedText:client];
+  _columns = [SZBLEngine candidateColumnsForConfiguration:self.engine.configuration];
 
   if ([_buffer hasPrefix:@","]) {
     _dynamicMode = YES;
@@ -399,7 +400,7 @@ static NSString* MapPunct(unichar ch) {
     [_panel hide];
     return;
   }
-  NSInteger totalRows = (total + kCols - 1) / kCols;
+  NSInteger totalRows = (total + _columns - 1) / _columns;
   _selectedRow = MIN(MAX(_selectedRow, 0), totalRows - 1);
   // 滚动窗口保持高亮行可见
   if (_selectedRow < _rowStart) _rowStart = _selectedRow;
@@ -411,8 +412,8 @@ static NSString* MapPunct(unichar ch) {
   NSMutableArray<NSArray<NSString*>*>* rows =
       [NSMutableArray arrayWithCapacity:rowsShown];
   for (NSInteger r = 0; r < rowsShown; r++) {
-    NSInteger base = (_rowStart + r) * kCols;
-    NSInteger n = MIN(kCols, total - base);
+    NSInteger base = (_rowStart + r) * _columns;
+    NSInteger n = MIN(_columns, total - base);
     NSMutableArray<NSString*>* row = [NSMutableArray arrayWithCapacity:n];
     for (NSInteger c = 0; c < n; c++) {
       [row addObject:_candidateData[base + c][@"text"]];
@@ -496,7 +497,7 @@ static NSString* MapPunct(unichar ch) {
 // 上屏高亮行第 col 列（列越界则吞掉）。
 - (void)commitColumn:(NSInteger)col
               client:(id<IMKTextInput, NSObject>)client {
-  NSInteger index = _selectedRow * kCols + col;
+  NSInteger index = _selectedRow * _columns + col;
   if (index >= (NSInteger)_candidateData.count) return;
   [self commitCandidateAtIndex:index client:client];
 }
@@ -574,7 +575,7 @@ static NSString* MapPunct(unichar ch) {
 // 高亮行移动 delta 行（±1 逐行，±kVisibleRows 翻页）。
 - (void)moveRowBy:(NSInteger)delta client:(id<IMKTextInput, NSObject>)client {
   if (_candidateData.count == 0) return;
-  NSInteger totalRows = ((NSInteger)_candidateData.count + kCols - 1) / kCols;
+  NSInteger totalRows = ((NSInteger)_candidateData.count + _columns - 1) / _columns;
   _selectedRow = MIN(MAX(_selectedRow + delta, 0), totalRows - 1);
   [self updateCandidatesDisplay:client];
 }

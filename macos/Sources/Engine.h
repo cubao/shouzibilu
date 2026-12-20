@@ -31,6 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithSupportDir:(NSURL*)supportDir;
 - (instancetype)initWithSupportDir:(NSURL*)supportDir bundle:(NSBundle*)bundle;
 + (BOOL)usesLanguageModel:(NSDictionary*)configuration;
++ (NSInteger)candidateColumnsForConfiguration:(NSDictionary*)configuration;
 
 // 编辑器只在派发按键时借用引擎。重载不会留下指向旧引擎的指针。
 - (void)dispatchKey:(NSString*)key toEditor:(szvim::Editor&)editor;

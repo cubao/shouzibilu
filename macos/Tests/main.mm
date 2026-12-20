@@ -2,6 +2,7 @@
 // without installing an input source, using the pasteboard or touching user data.
 #import "../Sources/Engine.h"
 #import "../Sources/AppDelegate.h"
+#import "../Sources/CandidatePanel.h"
 #import "../Sources/InputSession.h"
 #import "../Sources/Keyboard.h"
 #import "../Sources/VimSession.h"
@@ -45,6 +46,13 @@ static NSString* fields;
 @interface TestPanel : SZBVimPanel
 @end
 @implementation TestPanel
+- (void)orderFront:(id)sender {
+}
+@end
+
+@interface TestCandidates : SZBCandidatePanel
+@end
+@implementation TestCandidates
 - (void)orderFront:(id)sender {
 }
 @end
@@ -295,6 +303,26 @@ void Preview(NSWindow* window, NSString* name) {
   ASSERT([png writeToFile:[directory stringByAppendingPathComponent:name] atomically:YES]);
 }
 
+TEST(macos, candidate_grid_tracks_columns_and_screen) {
+  auto panel = [[TestCandidates alloc] init];
+  NSArray* first = @[@"试", @"是", @"势", @"时", @"事", @"十", @"使", @"市", @"式", @"石"];
+  NSArray* second = @[@"时间", @"世界", @"事情", @"实际", @"时光", @"时代", @"事实", @"市场"];
+  NSRect screen = NSScreen.mainScreen.visibleFrame;
+  NSRect caret = NSMakeRect(NSMaxX(screen) - 2, NSMinY(screen) + 4, 1, 18);
+  [panel updateWithRows:@[first, second] highlightRow:0];
+  [panel showAtCaretRect:caret];
+  Preview(panel, @"candidates.png");
+  CGFloat ten = NSWidth(panel.frame);
+  ASSERT(NSContainsRect(screen, panel.frame));
+  [panel updateWithRows:@[@[@"试", @"是"]] highlightRow:0];
+  [panel showAtCaretRect:caret];
+  ASSERT(NSWidth(panel.frame) < ten);
+  auto longText = [@"长句" stringByPaddingToLength:500 withString:@"字" startingAtIndex:0];
+  [panel updateWithRows:@[first, @[longText, @"词"]] highlightRow:1];
+  [panel showAtCaretRect:caret];
+  ASSERT(NSContainsRect(screen, panel.frame));
+}
+
 TEST(macos, vim_scopes_keep_edits_until_save) {
   auto host = [[TestClient alloc] initWithText:@"first\n一段示例\nlast"
                                      selection:NSMakeRange(7, 2)];
@@ -514,6 +542,47 @@ SZBLEngine* FreshEngine() {
   auto result = [[SZBLEngine alloc] initWithSupportDir:dir bundle:bundle];
   ASSERT(result);
   return result;
+}
+
+TEST(macos, candidate_columns_settings_and_numeric_selection) {
+  auto local = FreshEngine();
+  auto prefs = [[SZBPreferences alloc] initWithEngine:local];
+  NSPopUpButton* columns = [prefs valueForKey:@"columns"];
+  ASSERT_EQ(columns.numberOfItems, 10);
+  ASSERT([columns.selectedItem.representedObject isEqual:@9]);
+  for (id invalid in @[@0, @11, @3.5, @YES, @"6", NSNull.null])
+    ASSERT_EQ([SZBLEngine candidateColumnsForConfiguration:@{@"candidate_columns":invalid}], 9);
+  auto app = [[TestApp alloc] init];
+  app.currentEngine = local;
+  for (NSInteger count : {9, 10, 5, 1}) {
+    [columns selectItemAtIndex:count - 1];
+    [prefs apply:nil];
+    ASSERT([local.configuration[@"candidate_columns"] isEqual:@(count)]);
+    ASSERT([local reload:nil]);
+    ASSERT_EQ([SZBLEngine candidateColumnsForConfiguration:local.configuration], count);
+    auto router = [[TestInput alloc] initWithApp:app];
+    auto host = [[TestClient alloc] initWithText:@"" selection:NSMakeRange(0, 0)];
+    auto type = [&](unsigned short code, NSString* key) {
+      ASSERT([router handleEvent:KeyEvent(code, key) client:(id)host]);
+    };
+    for (int rows : {0, 1, 4}) {
+      auto list = [local candidatesForInput:@"shi"];
+      ASSERT(list.count >= 10);
+      NSUInteger index = MIN(list.count, (NSUInteger)((rows + 1) * count)) - 1;
+      NSUInteger column = index % count + 1;
+      NSString* before = [host.view.string copy];
+      type(kVK_ANSI_S, @"s");
+      type(kVK_ANSI_H, @"h");
+      type(kVK_ANSI_I, @"i");
+      if (rows == 1) type(kVK_DownArrow, @"");
+      if (rows == 4) type(kVK_PageDown, @"");
+      if (count < 10) type(kVK_ANSI_0, @"0");
+      if (column < (NSUInteger)count) type(kVK_ANSI_1, @(count % 10).stringValue);
+      type(kVK_ANSI_1, @(column % 10).stringValue);
+      ASSERT([host.view.string isEqual:[before stringByAppendingString:list[index][@"text"]]]);
+    }
+    [router close];
+  }
 }
 
 TEST(macos, settings_scheme_titles_are_unicode) {
