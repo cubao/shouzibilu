@@ -82,8 +82,11 @@ function assert(cond, msg) {
   state = editor.step({ text: longText, start: 0, key: "x" });
   assert(state.text === longText.slice(1), "长文档经堆传递，不占 ccall 栈");
   editor.destroy();
-  assert(engine.loadBundledLm() && !engine.loadLm(new Uint8Array()),
-         "加载模型后传入空表会回退");
+  assert(engine.loadBundledLm(), "加载包内语言模型");
+  const tied = engine.query("thpjkhue").candidates.slice(3, 6);
+  assert(tied.map(c => c.text).join(" ") === "汤盘康摄 汤盘抗社 汤盘扛设" &&
+         tied.every(c => c.score === tied[0].score), "同分词格路径的数字键与原生端一致");
+  assert(!engine.loadLm(new Uint8Array()), "加载模型后传入空表会回退");
   engine.destroy();
 
   const entries = Array.from({ length: 4000 }, (_, i) =>

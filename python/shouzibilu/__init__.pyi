@@ -7,7 +7,7 @@ class _Segment(TypedDict):
 class _Candidate(TypedDict):
     text: str
     consumed: int
-    score: int
+    score: float
     segments: list[_Segment]
 
 class _UserEntry(TypedDict):

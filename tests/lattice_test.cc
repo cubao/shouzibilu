@@ -105,6 +105,22 @@ TEST(lattice, exact_dict_rows_lead) {
   ASSERT_EQ(cands[0].consumed, 6);
 }
 
+TEST(lattice, native_and_wasm_keep_the_same_tied_paths) {
+  // 三条路径的末两段分数之和同为 1185。ARM 融合乘加会让第三条
+  // 高出约 3.6e-15，改变第 4 个候选对应的数字键。
+  Dict dict;
+  std::string data =
+      "tang pan\t汤盘:240\nkang\t康:619,抗:618,扛:551\nshe\t设:634,社:567,摄:566\n";
+  ASSERT(dict.Load(data.data(), data.size()));
+  auto lm = BuildTable({{HashPair("无", "关"), 1.0f}});
+  auto cands = MatchLm(dict, "tangpankangshe", lm);
+  ASSERT(cands.size() >= 6);
+  ASSERT_EQ(cands[3].text, "汤盘康摄");
+  ASSERT_EQ(cands[4].text, "汤盘抗社");
+  ASSERT_EQ(cands[5].text, "汤盘扛设");
+  ASSERT_EQ(cands[3].score, cands[5].score);
+}
+
 TEST(lattice, bigram_flips_ranking_without_exact_rows) {
   // 无精确行时词格决定顺序：无 LM 的贪心链是 是(950)+界；
   // bigram(世,界)=+3 让 世+界 链翻到第一。

@@ -29,6 +29,10 @@ e.key("*")
 assert e.highlight == "😀你好" and e.cursor == 3
 assert e.query("zhaiquanma")["candidates"][0]["text"] == "债券吗"
 assert any(word["word"] == "你好" for word in e.dump_user())
+# The same tied paths as the WASM session's thpjkhue (double pinyin).
+tied = e.query("tangpankangshe")["candidates"][3:6]
+assert [c["text"] for c in tied] == ["汤盘康摄", "汤盘抗社", "汤盘扛设"]
+assert len({c["score"] for c in tied}) == 1
 del e
 
 e = Editor("😀a\n中b\n𠀀c")

@@ -10,6 +10,14 @@
 #include <unordered_set>
 #include <utility>
 
+// 与 WASM 一样分别舍入乘法和加法。原生 FMA 的末位差会打破同分路径
+// 的稳定顺序，使两端同一个数字键选中不同的词。
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#endif
+
 namespace naive_pinyin {
 
 namespace {
