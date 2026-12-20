@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // 全局英文模式（Shift 单击或菜单切换）。
 @property(nonatomic) BOOL asciiMode;
+@property(nonatomic) BOOL settingsOnly;
+- (void)showSettings;
 
 // 用户目录：~/Library/Application Support/Shouzibilu
 + (NSURL*)supportDir;

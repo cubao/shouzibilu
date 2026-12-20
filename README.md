@@ -7,7 +7,7 @@
 按 Esc 回到 Normal，直接用 `hjkl`、`diw`、`f`、`r` 等命令。
 即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
-终端、Python 和网页共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
+终端、Python、网页和 [macOS 输入法](macos/README.md) 共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
 词典、九种双拼方案、键盘布局和紧凑语言模型都随项目提供，可离线使用。
 
 ## 编译独立编辑器
@@ -35,14 +35,15 @@ cmake --build build/cmake --parallel
 3. 按 Esc，依次按 `0vl*`。`0` 到行首，`vl` 选中「你好」，`*` 跳到下一处。用 `n` 和 `N` 来回查找。
 4. 按 `A` 到行尾插入，单按 Control 切到英文，写几个字母。按 Esc，输入 `:wq` 并回车保存退出。
 
-**切换中英文**　在 Insert 或 Search 中单独按下再放开 Control 或 Shift。网页和终端也都支持
-`F2`。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
+**切换中英文**　终端里先把系统输入源切到英文，让 szvim 收到原始按键。按 `i` 进入 Insert
+或按 `/` 进入 Search，单独按下再放开 Control 或 Shift，也可以按 `F2`。Normal 和 Visual
+直接处理 Vim 命令。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
 
 - 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
 - 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
   [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
   用于排除组合键。它不获取其他按键的内容。失焦时暂停，SSH、tmux 和 screen 中不走这条路径。
-- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。系统输入法截获的文字按键仍须先切到英文输入源。
+- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。
 
 | 命令或选项 | 作用 |
 |---|---|
@@ -171,6 +172,21 @@ Normal 下输入命令后按回车。网页也可以点工具栏的「行号」�
 - 单按 Control、Shift 或 `F2` 切换中英文。Esc 先清掉未提交的拼音，再按一次回到 Normal。
 - Insert 中在文首或空白后输入 `,check` 再按空格可写入 ✅。普通逗号后跟空格不会打开动态词。
 
+## macOS 系统输入法
+
+常规模式直接在当前应用输入。按 `Control + Shift + V` 或从输入法菜单选「用 Vim 编辑…」，
+在浮窗里编辑草稿。普通模式下用 `Ctrl+N` 和 `Ctrl+P` 切换选区、当前行和多行。
+`Control + Return` 或 `:wq` 保存并关闭，`:q!` 放弃。设置里可以调整拼音方案、键盘布局、
+快捷键和初始范围。「输入 → 每行候选」控制常规输入每行显示的数量，可选 1–10 个，默认 9 个。
+
+```sh
+make macos-settings  # 构建并单独打开设置，无需安装
+make macos-install  # 安装或更新用户目录中的输入法，再从系统设置添加并切换
+```
+
+能读写指定范围的应用会收到局部修改，尽量保留富文本样式。受限应用可用的范围会缩小，
+无法确认原位置时可复制草稿。详见[输入法说明](macos/README.md)和[本地测试页](macos/Tests/fields.html)。
+
 ## Python 和 pip
 
 在虚拟环境中安装本地源码。构建时用 scikit-build-core 和 nanobind，Python 3.9 及以上。
@@ -246,7 +262,7 @@ vim.focus();
 | `python/` | Python API、扩展模块和命令行入口 |
 | `ime-editor.js`、`virtual-keyboard.js` | 浏览器按键、候选窗、光标与选区、行号、触屏键盘 |
 | `index.html`、`wasm/`、`data/` | GitHub Pages 从仓库根目录直接部署，含编译产物和紧凑数据 |
-| `macos/` | 基于 InputMethodKit 的系统输入法，复用拼音引擎，见 [安装说明](macos/README.md) |
+| `macos/` | InputMethodKit 系统输入法、原生设置、Vim 浮窗与局部写回，见 [安装说明](macos/README.md) |
 | `third_party/nlohmann/` | 已入库的 JSON 头文件 |
 | `tests/`、`tools/` | 原生、伪终端、浏览器与包测试，离线数据转换和质量评测 |
 
@@ -263,7 +279,7 @@ make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
 ./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
 
-make layouts              # 修改 ime-editor.js 布局后，同步终端用的键位表
+make layouts              # 修改 ime-editor.js 布局后，同步终端和 macOS 用的键位表
 make ziranma              # 从 C++ 双拼定义更新兼容用自然码 JSON
 make wasm smoke           # 需 em++，构建并用 Node 验证
 make npm-test             # 组装 npm/ 并验证引擎和编辑会话
@@ -272,6 +288,7 @@ make e2e                  # Playwright + Chromium，缺依赖时会跳过
 E2E_BROWSER=webkit make e2e   # 同一组测试也能用 firefox 或 webkit
 make pip-test             # uv 构建 sdist、wheel，并在隔离环境安装测试
 make macos                # 只构建 macOS 系统输入法
+make macos-test           # 原生输入、设置、Vim 浮窗和网页控件测试，不安装输入法
 ```
 
 macOS 的 Makefile 默认用 `xcrun` 选择 SDK。若用其他构建工具遇到链接错误，

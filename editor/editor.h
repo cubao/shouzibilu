@@ -1,4 +1,4 @@
-// 手自笔录 · GPL-3.0. Terminal, Python and WASM share this state machine.
+// 手自笔录 · GPL-3.0. Terminal, Python, WASM and macOS share this state machine.
 // The host translates physical keys, renders and owns the dictionary engine.
 #pragma once
 
@@ -74,6 +74,11 @@ class Editor {
   const Text& message() const { return message_; }
   void SetFileCommandHandler(std::function<void(View)> handler) {
     file_command_ = std::move(handler);
+  }
+  // For hosts tracking rich-text positions. Called before each splice, including
+  // undo, with scalar offsets into the current text. Do not re-enter the editor.
+  void SetEditObserver(std::function<void(Range, View)> observer) {
+    edit_observer_ = std::move(observer);
   }
   const Composition& composition() const { return ime_; }
   const Text& search() const { return search_; }
@@ -196,6 +201,7 @@ class Editor {
   std::optional<BlockInsert> block_insert_;
   Text command_, message_;
   std::function<void(View)> file_command_;
+  std::function<void(Range, View)> edit_observer_;
   bool english_ = false, comma_ = false;
   bool single_open_ = true, double_open_ = true;
   Composition ime_;

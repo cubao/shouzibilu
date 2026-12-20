@@ -221,6 +221,19 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     assert path.read_text() == "你好vim你好make你好", path.read_bytes()
 
+    # Duplicate press/release notifications count as one tap in Insert and Search.
+    for code, mask in [(57441, 2), (57442, 5), (57447, 2), (57448, 5)]:
+        down = f"\x1b[{code};{mask}:1u".encode()
+        up = f"\x1b[{code};1:3u".encode()
+        tap = down * 2 + up * 2
+        path.write_bytes(b"")
+        edit(
+            [path],
+            b"i" + tap + b"eng" + tap + b"nihao " + esc + b"/" + tap + b"eng\r:wq\r",
+            ["EN", "中", "eng你好"],
+        )
+        assert path.read_text() == "eng你好", (code, path.read_bytes())
+
     path.write_bytes(b"abc\n123\nXYZ\n")
     edit(
         [path],

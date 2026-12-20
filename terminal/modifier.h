@@ -17,14 +17,20 @@ class ModifierTap {
   std::string Update(ModifierSample now) {
     auto before = prev_;
     prev_ = now;
-    if (before.other == now.other && before.changes == now.changes && before.mask == now.mask)
+    // On macOS the live flags can change immediately while the event
+    // counters catch up much later, sometimes for both edges at once.
+    // Count transitions from the flags. Counters can veto a chord, but a
+    // missing or delayed counter update must not suppress a complete tap.
+    uint32_t edges = now.changes - before.changes;
+    bool other = before.other != now.other;
+    if (before.mask == now.mask) {
+      if (other || (!lagging_ && edges > 1)) pending_ = false;
       return {};
-    // Exactly one flagsChanged per edge. Even a shortcut consumed by the
-    // system (e.g. Ctrl+Space) must invalidate the tap.
-    bool clean = before.other == now.other && now.changes - before.changes == 1;
-    bool released = clean && pending_ && now.mask == ModifierSample::None;
-    pending_ = clean && before.mask == ModifierSample::None &&
+    }
+    bool released = !other && (lagging_ || edges <= 2) && pending_ && now.mask == ModifierSample::None;
+    pending_ = !other && before.mask == ModifierSample::None &&
                (now.mask == ModifierSample::Shift || now.mask == ModifierSample::Control);
+    lagging_ = pending_ && !edges;
     if (released) return before.mask == ModifierSample::Control ? "Control" : "Shift";
     return {};
   }
@@ -32,5 +38,6 @@ class ModifierTap {
  private:
   ModifierSample prev_;
   bool pending_ = false;
+  bool lagging_ = false;
 };
 }  // namespace szvim

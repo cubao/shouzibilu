@@ -3,6 +3,11 @@
 // Distributed under the GPL-3.0; see LICENSE.
 #import <Foundation/Foundation.h>
 
+@class SZBKeyboard;
+namespace szvim {
+class Editor;
+}
+
 NS_ASSUME_NONNULL_BEGIN
 
 // 进程内单实例（由 AppDelegate 持有，所有 InputController 共享）。
@@ -19,8 +24,18 @@ NS_ASSUME_NONNULL_BEGIN
 //                     内置求值，其它 eval: 项忽略）。不存在时从 app 内
 //                     置默认表拷贝一份，方便用户手动改。
 @property(nonatomic, readonly) NSURL* supportDir;
+@property(nonatomic, readonly) SZBKeyboard* keyboard;
+// 仅含 config.json 的内容，不含 user_freq.json 的运行时叠加层。
+@property(nonatomic, readonly) NSDictionary* configuration;
 
 - (instancetype)initWithSupportDir:(NSURL*)supportDir;
+- (instancetype)initWithSupportDir:(NSURL*)supportDir bundle:(NSBundle*)bundle;
++ (BOOL)usesLanguageModel:(NSDictionary*)configuration;
++ (NSInteger)candidateColumnsForConfiguration:(NSDictionary*)configuration;
+
+// 编辑器只在派发按键时借用引擎。重载不会留下指向旧引擎的指针。
+- (void)dispatchKey:(NSString*)key toEditor:(szvim::Editor&)editor;
+- (BOOL)canTypeSemicolon:(NSString*)input caret:(NSUInteger)caret;
 
 // 查询候选。返回 [{@"text": NSString, @"consumed": NSNumber,
 //                  @"score": NSNumber,
@@ -37,7 +52,7 @@ NS_ASSUME_NONNULL_BEGIN
 // 导出用户词频统计：np_dump_user 全量（每次上屏的 segment 都计数，
 // 含自造词），写成 TSV（count 降序，表头 count/word/pinyin）到
 // 支持目录 exports/ 下，返回文件 URL 供 Finder 定位。失败返回 nil。
-- (NSURL*)exportUserFreq;
+- (nullable NSURL*)exportUserFreq;
 
 // 动态词映射表（"," 开头触发，同 web 版语义）。
 - (NSDictionary<NSString*, NSString*>*)mappings;
@@ -51,10 +66,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSNumber*>*)segmentBoundariesForInput:(NSString*)input;
 
 // 将用户调频叠加层写回 user_freq.json（仅在有变更时真正写盘）。
-- (void)saveUserIfNeeded;
+- (BOOL)saveUserIfNeeded;
 
-// 重建引擎并重载全部词典（配置/用户词表变更后调用）。
-- (void)reload;
+// 先验证并建立新引擎，保存失败时保留当前的设置与词库。
+- (nullable NSDictionary*)readConfiguration:(NSError**)error;
+- (BOOL)applyConfiguration:(NSDictionary*)configuration
+                 replacing:(NSDictionary*)original
+                     error:(NSError**)error;
+- (BOOL)reload:(NSError**)error;
 
 @end
 

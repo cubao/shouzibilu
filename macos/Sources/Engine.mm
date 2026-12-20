@@ -2,28 +2,50 @@
 //
 // Distributed under the GPL-3.0; see LICENSE.
 #import "Engine.h"
+#import "Keyboard.h"
+#include "editor.h"
 
 #include <cstring>
 
 #include <naive_pinyin/c_api.h>
 
+static BOOL Fail(NSError** error, NSString* message) {
+  if (error) {
+    *error = [NSError errorWithDomain:@"Shouzibilu.Config"
+                                 code:1
+                             userInfo:@{NSLocalizedDescriptionKey: message}];
+  }
+  return NO;
+}
+
 @implementation SZBLEngine {
   void* _ctx;
   BOOL _dirty;
+  BOOL _protectUserFile;
   NSDictionary<NSString*, NSString*>* _mappings;
-  NSDictionary* _cfg;  // 最近一次 reload 的合并配置
+  NSBundle* _bundle;
 }
 
 - (instancetype)initWithSupportDir:(NSURL*)supportDir {
+  return [self initWithSupportDir:supportDir bundle:NSBundle.mainBundle];
+}
+
+- (instancetype)initWithSupportDir:(NSURL*)supportDir bundle:(NSBundle*)bundle {
   self = [super init];
   if (self) {
     _supportDir = supportDir;
+    _bundle = bundle;
     [[NSFileManager defaultManager]
         createDirectoryAtURL:supportDir
 withIntermediateDirectories:YES
                  attributes:nil
                       error:nil];
-    [self reload];
+    NSError* error = nil;
+    if (![self reload:&error]) {
+      NSLog(@"Shouzibilu: cannot load settings: %@", error.localizedDescription);
+      // A broken custom layout/config must not disable typing or be overwritten.
+      if (![self load:@{} persist:NO error:&error]) return nil;
+    }
   }
   return self;
 }
@@ -44,109 +66,157 @@ withIntermediateDirectories:YES
   return [_supportDir URLByAppendingPathComponent:@"mappings.json"];
 }
 
-- (BOOL)loadDictData:(NSData*)data {
-  if (!_ctx || !data.length) return NO;
-  return np_load_dict(_ctx, (const char*)data.bytes, (int)data.length) != 0;
+- (NSDictionary*)readConfiguration:(NSError**)error {
+  NSError* failure = nil;
+  NSData* data = [NSData dataWithContentsOfURL:self.configURL options:0 error:&failure];
+  if (!data) {
+    if ([failure.domain isEqual:NSCocoaErrorDomain] && failure.code == NSFileReadNoSuchFileError)
+      return @{};
+    if (error) *error = failure;
+    return nil;
+  }
+  id cfg = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
+  if ([cfg isKindOfClass:NSDictionary.class]) return cfg;
+  if (cfg) Fail(error, @"config.json 最外层必须是 JSON 对象。");
+  return nil;
 }
 
-- (void)reload {
-  if (_ctx) {
-    np_destroy(_ctx);
-    _ctx = NULL;
-  }
+- (BOOL)applyConfiguration:(NSDictionary*)configuration
+                 replacing:(NSDictionary*)original
+                     error:(NSError**)error {
+  NSDictionary* disk = [self readConfiguration:error];
+  if (!disk) return NO;
+  if (![disk isEqual:original])
+    return Fail(error, @"config.json 已在其他位置修改。请关闭设置后重新打开。");
+  return [self load:configuration persist:YES error:error];
+}
 
-  // 组装配置：用户 config.json（可选），叠加持久化的 user_freq。
-  NSMutableDictionary* cfg = [NSMutableDictionary dictionary];
-  NSData* cfgData = [NSData dataWithContentsOfURL:[self configURL]];
-  if (cfgData) {
-    id obj = [NSJSONSerialization JSONObjectWithData:cfgData
-                                             options:0
-                                               error:nil];
-    if ([obj isKindOfClass:[NSDictionary class]]) {
-      [cfg addEntriesFromDictionary:obj];
-    } else {
-      NSLog(@"Shouzibilu: ignoring invalid config.json");
-    }
+- (BOOL)reload:(NSError**)error {
+  NSDictionary* cfg = [self readConfiguration:error];
+  return cfg && [self load:cfg persist:NO error:error];
+}
+
++ (BOOL)usesLanguageModel:(NSDictionary*)configuration {
+  id disabled = configuration[@"no_lm"];
+  if ([disabled isKindOfClass:NSNumber.class] && [disabled boolValue]) return NO;
+  id value = configuration[@"lattice"];
+  if ([value isKindOfClass:NSDictionary.class]) value = value[@"enabled"];
+  return ![value isKindOfClass:NSNumber.class] || [value boolValue];
+}
+
++ (NSInteger)candidateColumnsForConfiguration:(NSDictionary*)configuration {
+  NSNumber* value = configuration[@"candidate_columns"];
+  if (![value isKindOfClass:NSNumber.class] ||
+      CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())
+    return 9;
+  NSInteger count = value.integerValue;
+  return count >= 1 && count <= 10 && value.doubleValue == count ? count : 9;
+}
+
+- (BOOL)load:(NSDictionary*)settings persist:(BOOL)persist error:(NSError**)error {
+  NSString* layout = settings[@"keyboard_layout"];
+  if (!layout) layout = @"system";
+  if (![layout isKindOfClass:NSString.class] || !layout.length)
+    return Fail(error, @"keyboard_layout 应为布局名称或 JSON 文件路径。");
+  SZBKeyboard* keyboard = [[SZBKeyboard alloc] initWithName:layout error:error];
+  if (!keyboard) return NO;
+  for (NSString* key in @[@"english", @"no_lm", @"line_numbers", @"expand_tab"]) {
+    if (settings[key] && ![settings[key] isKindOfClass:NSNumber.class])
+      return Fail(error, [key stringByAppendingString:@" 应为布尔值。"]);
   }
-  if (!cfg[@"max_candidates"]) {
-    cfg[@"max_candidates"] = @200;  // 桌面端多给候选，配合自绘候选窗翻页
-  }
-  NSData* freqData = [NSData dataWithContentsOfURL:[self userFreqURL]];
+  if (![self saveUserIfNeeded]) return Fail(error, @"无法保存用户词频，已保留现有设置。");
+
+  NSMutableDictionary* cfg = [settings mutableCopy];
+  if (!cfg[@"max_candidates"]) cfg[@"max_candidates"] = @200;
+  NSData* freqData = [NSData dataWithContentsOfURL:self.userFreqURL];
+  BOOL protectUserFile = NO;
   if (freqData) {
-    id obj = [NSJSONSerialization JSONObjectWithData:freqData
-                                             options:0
-                                               error:nil];
-    if ([obj isKindOfClass:[NSArray class]]) {
-      NSMutableArray* uf =
-          [cfg[@"user_freq"] isKindOfClass:[NSArray class]]
-              ? [cfg[@"user_freq"] mutableCopy]
-              : [NSMutableArray array];
-      [uf addObjectsFromArray:obj];
-      cfg[@"user_freq"] = uf;
+    id obj = [NSJSONSerialization JSONObjectWithData:freqData options:0 error:nil];
+    protectUserFile = ![obj isKindOfClass:NSArray.class];
+    if (!protectUserFile) {
+      for (id entry in obj) {
+        if (![entry isKindOfClass:NSDictionary.class] ||
+            ![entry[@"pinyin"] isKindOfClass:NSString.class] ||
+            ![entry[@"word"] isKindOfClass:NSString.class] ||
+            (entry[@"count"] && ![entry[@"count"] isKindOfClass:NSNumber.class])) {
+          protectUserFile = YES;
+          break;
+        }
+      }
+    }
+    if (protectUserFile) {
+      NSLog(@"Shouzibilu: invalid user_freq.json, leaving it untouched");
+    } else {
+      NSArray* preset = [cfg[@"user_freq"] isKindOfClass:NSArray.class] ? cfg[@"user_freq"] : @[];
+      cfg[@"user_freq"] = [preset arrayByAddingObjectsFromArray:obj];
     }
   }
+  NSData* json = [NSJSONSerialization dataWithJSONObject:cfg options:0 error:error];
+  if (!json) return NO;
+  std::string reason;
+  auto next = naive_pinyin::Engine::CreateFromJson(
+      std::string((const char*)json.bytes, json.length), &reason);
+  if (!next) return Fail(error, [@"配置有误，" stringByAppendingString:@(reason.c_str())]);
 
-  _cfg = [cfg copy];
-  NSData* cfgJson = [NSJSONSerialization dataWithJSONObject:cfg
-                                                    options:0
-                                                      error:nil];
-  NSString* cfgStr = [[NSString alloc] initWithData:cfgJson
-                                           encoding:NSUTF8StringEncoding];
-  _ctx = np_create(cfgStr.UTF8String);
-  if (!_ctx) {
-    NSLog(@"Shouzibilu: np_create failed, config=%@", cfgStr);
-    return;
-  }
+  auto loadDict = [&](NSURL* url) {
+    NSData* data = url ? [NSData dataWithContentsOfURL:url] : nil;
+    return data.length && next->LoadDict((const char*)data.bytes, data.length);
+  };
+  if (!loadDict([_bundle URLForResource:@"naive_pinyin.dict" withExtension:@"txt"]))
+    return Fail(error, @"无法载入内置词典。");
 
-  // 内置词表（打进 .app/Resources）。
-  NSURL* builtin =
-      [[NSBundle mainBundle] URLForResource:@"naive_pinyin.dict"
-                              withExtension:@"txt"];
-  if (![self loadDictData:[NSData dataWithContentsOfURL:builtin]]) {
-    NSLog(@"Shouzibilu: failed to load builtin dict at %@", builtin.path);
-  }
-
-  // 用户词表：用户目录下全部 *.dict.txt（与内置词表同格式，后加载可提频）。
   NSArray* files = [[NSFileManager defaultManager]
       contentsOfDirectoryAtURL:_supportDir
     includingPropertiesForKeys:nil
                        options:NSDirectoryEnumerationSkipsHiddenFiles
                          error:nil];
   for (NSURL* file in files) {
-    if ([file.pathExtension isEqualToString:@"txt"] &&
-        [file.lastPathComponent hasSuffix:@".dict.txt"]) {
-      if (![self loadDictData:[NSData dataWithContentsOfURL:file]]) {
-        NSLog(@"Shouzibilu: failed to load user dict %@", file.path);
-      }
-    }
+    if ([file.lastPathComponent hasSuffix:@".dict.txt"] && !loadDict(file))
+      NSLog(@"Shouzibilu: failed to load user dict %@", file.path);
   }
 
-  // bigram 语言模型（词格整句解码）：先取用户目录 bigram.bin（可自行
-  // 换成 msime 全量档），否则用 bundle 内置的紧凑档；都没有就退回
-  // unigram 解码（行为同旧版）。
-  NSURL* builtinLm = [[NSBundle mainBundle]
-      URLForResource:@"naive_pinyin.bigram" withExtension:@"bin"];
-  NSURL* userLm = [_supportDir URLByAppendingPathComponent:@"bigram.bin"];
-  NSData* lmData = [NSData dataWithContentsOfURL:userLm];
-  if (!lmData.length) lmData = [NSData dataWithContentsOfURL:builtinLm];
-  if (lmData.length) {
-    if (np_load_lm(_ctx, (const char*)lmData.bytes, (int)lmData.length) == 0) {
-      NSLog(@"Shouzibilu: bigram load failed, falling back to unigram");
-    }
-  } else {
-    NSLog(@"Shouzibilu: no bigram table found, unigram decoding");
+  // 优先使用用户的全量表。缺失、损坏或主动关闭时沿用 unigram。
+  if ([SZBLEngine usesLanguageModel:cfg]) {
+    NSURL* builtin = [_bundle URLForResource:@"naive_pinyin.bigram" withExtension:@"bin"];
+    NSURL* user = [_supportDir URLByAppendingPathComponent:@"bigram.bin"];
+    NSData* lm = [NSData dataWithContentsOfURL:user];
+    if (!lm.length && builtin) lm = [NSData dataWithContentsOfURL:builtin];
+    if (!lm.length || !np_load_lm(next.get(), (const char*)lm.bytes, (int)lm.length))
+      NSLog(@"Shouzibilu: no valid bigram, using unigram");
+  }
+  if (persist) {
+    NSData* data =
+        [NSJSONSerialization dataWithJSONObject:settings
+                                        options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
+                                          error:error];
+    if (![data writeToURL:self.configURL options:NSDataWritingAtomic error:error]) return NO;
   }
 
-  [self loadMappings];
+  if (_ctx) np_destroy(_ctx);
+  _ctx = next.release();
+  _protectUserFile = protectUserFile;
   _dirty = NO;
+  _keyboard = keyboard;
+  _configuration = [settings copy];
+  [self loadMappings];
+  return YES;
+}
+
+- (void)dispatchKey:(NSString*)key toEditor:(szvim::Editor&)editor {
+  auto before = editor.commits();
+  editor.Key(key.UTF8String, *static_cast<szvim::Engine*>(_ctx));
+  if (before != editor.commits()) _dirty = YES;
+}
+
+- (BOOL)canTypeSemicolon:(NSString*)input caret:(NSUInteger)caret {
+  return static_cast<szvim::Engine*>(_ctx)->CanTypeSemicolon(input.UTF8String, caret);
 }
 
 // mappings.json：用户目录没有就从 bundle 内置默认表拷一份（可手动改）。
 - (void)loadMappings {
   NSURL* url = [self mappingsURL];
   if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
-    NSURL* builtin =
-        [[NSBundle mainBundle] URLForResource:@"mappings" withExtension:@"json"];
+    NSURL* builtin = [_bundle URLForResource:@"mappings" withExtension:@"json"];
     if (builtin) {
       [[NSFileManager defaultManager] copyItemAtURL:builtin
                                               toURL:url
@@ -204,7 +274,7 @@ withIntermediateDirectories:YES
 }
 
 - (BOOL)dynamicCommaEnabled {
-  id v = _cfg[@"dynamic_comma"];
+  id v = _configuration[@"dynamic_comma"];
   return [v respondsToSelector:@selector(boolValue)] && [v boolValue];
 }
 
@@ -287,13 +357,15 @@ withIntermediateDirectories:YES
   _dirty = YES;
 }
 
-- (void)saveUserIfNeeded {
-  if (!_ctx || !_dirty) return;
+- (BOOL)saveUserIfNeeded {
+  if (!_ctx || !_dirty || _protectUserFile) return YES;
   const char* raw = np_dump_user(_ctx);
-  if (!raw) return;
+  if (!raw) return NO;
   NSString* str = [NSString stringWithUTF8String:raw];
-  [str writeToURL:[self userFreqURL] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  if (![str writeToURL:self.userFreqURL atomically:YES encoding:NSUTF8StringEncoding error:nil])
+    return NO;
   _dirty = NO;
+  return YES;
 }
 
 @end
