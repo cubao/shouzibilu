@@ -15,7 +15,6 @@
 //   标点        顶上屏高亮行首列后插对应中文标点
 //   空缓冲 ,    上屏「，」（config.json 开 dynamic_comma 才进动态词模式）
 //   连续分次上屏拼出的 2-8 字串自动学习为新词（np_learn_word）
-//   常规输入中仅拦截约定的 Vim 快捷键
 //
 // Distributed under the GPL-3.0; see LICENSE.
 #import "InputSession.h"
@@ -24,8 +23,6 @@
 #import "CandidatePanel.h"
 #import "Engine.h"
 #import "Keyboard.h"
-#import "VimPanel.h"
-#import "VimSession.h"
 
 // 虚拟键码 kVK_* 来自 HIToolbox/Events.h（已由 InputMethodKit 头引入）。
 
@@ -88,12 +85,6 @@ static NSString* MapPunct(unichar ch) {
   @try {
     return [self handleEventImpl:event client:sender];
   } @catch (NSException* e) {
-    if (_vim.session) {
-      // Client exceptions must not leak a Vim command into the host field.
-      NSLog(@"Shouzibilu: Vim input failed (%@)", e.name);
-      [_vim.session.target invalidate];
-      return YES;
-    }
     NSLog(@"Shouzibilu: EXCEPTION in handleEvent: %@ — %@\n%@", e.name,
           e.reason, [e.callStackSymbols componentsJoinedByString:@"\n"]);
     return NO;
@@ -102,22 +93,6 @@ static NSString* MapPunct(unichar ch) {
 
 - (BOOL)handleEventImpl:(NSEvent*)event client:(id)sender {
   id<IMKTextInput, NSObject> client = sender;
-
-  if (_vim.active) {
-    // The target also checks the remote identifier and original text on
-    // save. Stop routing immediately if the event proxy itself has changed.
-    if (IsSecureEventInputEnabled() ||
-        ((_vim.session.target.writable || _vim.session.saving) &&
-         ![_vim.session.target belongsToClient:client])) {
-      [_vim suspend];
-      return NO;
-    }
-    return [_vim handleInput:event];
-  }
-  if ([self.engine.keyboard opensVim:event settings:self.engine.configuration]) {
-    if (!event.isARepeat) [self toggleVim:client];
-    return YES;
-  }
 
   if (event.type == NSEventTypeFlagsChanged) {
     [self handleFlagsChanged:event client:client];
@@ -581,41 +556,12 @@ static NSString* MapPunct(unichar ch) {
   [self updateCandidatesDisplay:client];
 }
 
-#pragma mark - 会话生命周期
-
-- (SZBVimPanel*)panelForSession:(SZBVimSession*)session {
-  return [[SZBVimPanel alloc] initWithSession:session engine:self.engine];
-}
-
-- (void)toggleVim:(id<IMKTextInput, NSObject>)client {
-  _shiftAlone = NO;
-  if (!client || !self.engine || _buffer.length || IsSecureEventInputEnabled()) {
-    NSBeep();
-    return;
-  }
-  if (_vim.active) {
-    [_vim.session cancel];
-  } else if (_vim.session) {
-    // Never attach a suspended draft to a different text field.
-    [_vim.session.target resumeInClient:client];
-  } else {
-    SZBTextTarget* target = [[SZBTextTarget alloc] initWithClient:client];
-    SZBVimSession* session = [[SZBVimSession alloc] initWithTarget:target
-                                                            engine:self.engine
-                                                           english:_app.asciiMode];
-    _vim = [self panelForSession:session];
-  }
-  [_vim showNear:[self caretRect:client]];
-}
-
 - (void)deactivate:(id)client {
-  [_vim suspend];
   _shiftAlone = NO;
   [self commitLiteral:client];
 }
 
 - (void)close {
-  [_vim discard];
   [_panel hide];
 }
 
@@ -674,13 +620,6 @@ static NSString* MapPunct(unichar ch) {
   SZBAppDelegate* delegate = (SZBAppDelegate*)NSApp.delegate;
   NSMenu* menu = [[NSMenu alloc] initWithTitle:@"手自笔录"];
 
-  NSString* label = _input.vim.session ? (_input.vim.active ? @"取消 Vim 编辑" : @"继续 Vim 草稿")
-                                       : @"用 Vim 编辑…";
-  NSString* shortcut = [SZBKeyboard shortcutForSettings:self.engine.configuration];
-  if (![shortcut isEqual:@"仅菜单"]) label = [label stringByAppendingFormat:@"    %@", shortcut];
-  NSMenuItem* vim = [menu addItemWithTitle:label action:@selector(vimAction:) keyEquivalent:@""];
-  vim.target = self;
-
   NSMenuItem* toggle = [[NSMenuItem alloc]
       initWithTitle:delegate.asciiMode ? @"切换为中文" : @"切换为英文"
              action:@selector(toggleASCIIModeAction:)
@@ -718,21 +657,12 @@ static NSString* MapPunct(unichar ch) {
   return menu;
 }
 
-// 菜单 action 挂在控制器自身（挂 AppDelegate 时输入法菜单里不触发）。
-- (void)vimAction:(id)sender {
-  // IMK supplies the client that invoked this menu command in its action
-  // dictionary. A direct NSMenuItem action has no such dictionary.
-  id client = [sender isKindOfClass:NSDictionary.class] ? sender[kIMKCommandClientName] : nil;
-  [self.input toggleVim:client ? client : self.client];
-}
-
 - (void)toggleASCIIModeAction:(id)sender {
   SZBAppDelegate* delegate = (SZBAppDelegate*)NSApp.delegate;
   delegate.asciiMode = !delegate.asciiMode;
 }
 
 - (void)settingsAction:(id)sender {
-  [_input.vim suspend];
   [(SZBAppDelegate*)NSApp.delegate showSettings];
 }
 

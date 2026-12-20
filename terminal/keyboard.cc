@@ -80,9 +80,12 @@ ModifierSample Sample() {
 Keyboard::Keyboard(const KeyboardLayout& layout) : layout_(layout) {
 #ifdef __APPLE__
   auto term = std::getenv("TERM_PROGRAM");
+  // Terminal.app keeps Quartz modifier events local even when its foreground
+  // shell is inside tmux.  TMUX/STY are not remote-session markers, so do not
+  // disable the fallback merely because a multiplexer is in use.  The tty
+  // foreground-group check still prevents sampling another pane or session.
   local_modifiers_ = term && std::string_view(term) == "Apple_Terminal" &&
                      !std::getenv("SSH_CONNECTION") && !std::getenv("SSH_TTY") &&
-                     !std::getenv("TMUX") && !std::getenv("STY") &&
                      tcgetpgrp(STDIN_FILENO) == getpgrp();
 #endif
 }

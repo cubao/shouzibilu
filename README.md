@@ -174,18 +174,15 @@ Normal 下输入命令后按回车。网页也可以点工具栏的「行号」�
 
 ## macOS 系统输入法
 
-常规模式直接在当前应用输入。按 `Control + Shift + V` 或从输入法菜单选「用 Vim 编辑…」，
-在浮窗里编辑草稿。普通模式下用 `Ctrl+N` 和 `Ctrl+P` 切换选区、当前行和多行。
-`Control + Return` 或 `:wq` 保存并关闭，`:q!` 放弃。设置里可以调整拼音方案、键盘布局、
-快捷键和初始范围。「输入 → 每行候选」控制常规输入每行显示的数量，可选 1–10 个，默认 9 个。
+常规模式直接在当前应用输入。设置里可以调整拼音方案、键盘布局、启动语言、语言模型、动态词和候选布局。
+「输入 → 每行候选」控制常规输入每行显示的数量，可选 1–10 个，默认 9 个。长文本可以使用当前应用自己的编辑功能，或运行独立的 `szvim`。
 
 ```sh
 make macos-settings  # 构建并单独打开设置，无需安装
 make macos-install  # 安装或更新用户目录中的输入法，再从系统设置添加并切换
 ```
 
-能读写指定范围的应用会收到局部修改，尽量保留富文本样式。受限应用可用的范围会缩小，
-无法确认原位置时可复制草稿。详见[输入法说明](macos/README.md)和[本地测试页](macos/Tests/fields.html)。
+输入法只处理当前应用交给它的组字和候选事件，不读取或改写应用中的其它文本。详见[输入法说明](macos/README.md)。
 
 ## Python 和 pip
 
@@ -262,7 +259,7 @@ vim.focus();
 | `python/` | Python API、扩展模块和命令行入口 |
 | `ime-editor.js`、`virtual-keyboard.js` | 浏览器按键、候选窗、光标与选区、行号、触屏键盘 |
 | `index.html`、`wasm/`、`data/` | GitHub Pages 从仓库根目录直接部署，含编译产物和紧凑数据 |
-| `macos/` | InputMethodKit 系统输入法、原生设置、Vim 浮窗与局部写回，见 [安装说明](macos/README.md) |
+| `macos/` | InputMethodKit 系统输入法、原生设置和候选窗，见 [安装说明](macos/README.md) |
 | `third_party/nlohmann/` | 已入库的 JSON 头文件 |
 | `tests/`、`tools/` | 原生、伪终端、浏览器与包测试，离线数据转换和质量评测 |
 
@@ -273,7 +270,7 @@ C 接口和生命周期见 [c_api.h](naive_pinyin/include/naive_pinyin/c_api.h)�
 
 ```sh
 make test                 # 原生单元测试
-make vim-test             # 真实进程和伪终端，含读写、修饰键、块选、浮窗定位和退出恢复
+make vim-test             # 真实进程和伪终端，含读写、修饰键、块选和退出恢复
 make vim-dist             # 把单文件程序及许可打包到 dist/
 make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
@@ -288,7 +285,7 @@ make e2e                  # Playwright + Chromium，缺依赖时会跳过
 E2E_BROWSER=webkit make e2e   # 同一组测试也能用 firefox 或 webkit
 make pip-test             # uv 构建 sdist、wheel，并在隔离环境安装测试
 make macos                # 只构建 macOS 系统输入法
-make macos-test           # 原生输入、设置、Vim 浮窗和网页控件测试，不安装输入法
+make macos-test           # 原生输入、设置和候选窗测试，不安装输入法
 ```
 
 macOS 的 Makefile 默认用 `xcrun` 选择 SDK。若用其他构建工具遇到链接错误，

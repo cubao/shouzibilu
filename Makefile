@@ -225,7 +225,7 @@ MACOS_FLAGS := $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -Iterminal
 MACOS_BIN   := $(APP)/Contents/MacOS/$(APP_NAME)
 IM_INSTALL  := $(HOME)/Library/Input Methods
 
-.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test macos-icons macos-chrome-test
+.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test macos-icons
 
 macos: $(APP)
 	@echo "已构建 $(APP)"
@@ -270,18 +270,10 @@ $(APP): $(MACOS_BIN)
 # AppKit controls and IMK clients in-process, without registering an input source.
 MACOS_TEST := $(MACOS_BUILD)/macos_test
 $(MACOS_TEST): $(wildcard macos/Tests/*.mm) $(filter-out $(MACOS_BUILD)/main.o,$(MACOS_OBJS)) $(MACOS_CORE) Makefile
-	$(CXX) $(MACOS_FLAGS) -Itests $(filter %.mm %.o,$^) -o $@ $(MACOS_LIBS) -framework WebKit
+	$(CXX) $(MACOS_FLAGS) -Itests $(filter %.mm %.o,$^) -o $@ $(MACOS_LIBS)
 
-macos-test: macos $(MACOS_TEST) macos/Tests/fields.html
-	$(MACOS_TEST) "$(abspath $(APP))" "$(abspath macos/Tests/fields.html)"
-
-# Opt-in only. Exercise the installed, selected input method in an isolated Chrome.
-$(MACOS_BUILD)/chrome_driver: macos/Tests/Chrome/driver.mm Makefile
-	mkdir -p $(MACOS_BUILD)
-	$(CXX) $(CXXFLAGS) -fobjc-arc $< -o $@ -framework Cocoa -framework Carbon
-
-macos-chrome-test: $(MACOS_BUILD)/chrome_driver
-	node macos/Tests/Chrome/test.cjs "$(abspath $<)"
+macos-test: macos $(MACOS_TEST)
+	$(MACOS_TEST) "$(abspath $(APP))"
 
 # 安装到用户输入法目录并注册。装完后在系统设置或菜单栏选中"手自笔录"。
 macos-dist: macos

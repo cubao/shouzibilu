@@ -85,8 +85,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_scope, *_shortcut, *_columns;
-  NSButton *_english, *_lm, *_comma, *_numbers, *_expand, *_export, *_apply;
+  NSPopUpButton *_scheme, *_layout, *_columns;
+  NSButton *_english, *_lm, *_comma, *_export, *_apply;
   NSTextField *_limit, *_message, *_query, *_layoutInfo;
   NSTextView* _result;
 }
@@ -106,12 +106,12 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     [window center];
     SZBForm* root = [[SZBForm alloc] initWithFrame:window.contentView.bounds];
     window.contentView = root;
-    _tabs = [NSSegmentedControl segmentedControlWithLabels:@[@"输入", @"Vim 编辑", @"工具", @"帮助"]
+    _tabs = [NSSegmentedControl segmentedControlWithLabels:@[@"输入", @"工具", @"帮助"]
                                               trackingMode:NSSegmentSwitchTrackingSelectOne
                                                     target:self
                                                     action:@selector(changePage:)];
-    _tabs.frame = NSMakeRect(96, 16, 408, 32);
-    for (NSInteger i = 0; i < 4; ++i) [_tabs setWidth:98 forSegment:i];
+    _tabs.frame = NSMakeRect(145, 16, 310, 32);
+    for (NSInteger i = 0; i < 3; ++i) [_tabs setWidth:98 forSegment:i];
     _tabs.selectedSegment = 0;
     [root addSubview:_tabs];
     NSMutableArray* pages = [NSMutableArray array];
@@ -122,9 +122,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     }
     _pages = pages;
     [self inputPage:_pages[0]];
-    [self vimPage:_pages[1]];
-    [self toolsPage:_pages[2]];
-    [self helpPage:_pages[3]];
+    [self toolsPage:_pages[1]];
+    [self helpPage:_pages[2]];
     [self changePage:nil];
 
     NSBox* line = [[NSBox alloc] initWithFrame:NSMakeRect(24, 404, 552, 1)];
@@ -164,35 +163,13 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   for (NSInteger n = 1; n <= 10; ++n)
     Item(_columns, [NSString stringWithFormat:@"%ld 个", (long)n], @(n));
   [_columns setAccessibilityLabel:@"每行候选"];
-  _columns.toolTip = @"常规输入用数字键选择对应的列，0 选第 10 列。Vim 浮窗每页 9 个。";
+  _columns.toolTip = @"常规输入用数字键选择对应的列，0 选第 10 列。";
   [page addSubview:_columns];
-  Caption(page, @"Vim 每页 9 个", NSMakeRect(417, 134, 120, 24), YES);
   _english = Check(page, @"启动时使用英文", 178);
   _lm = Check(page, @"使用二元语言模型优化整句候选", 213);
   _comma = Check(page, @"用逗号触发动态词", 248);
   Caption(page, @"例如输入 ,check 后按空格插入 ✅。可在配置目录修改 mappings.json。",
           NSMakeRect(151, 279, 375, 42), YES);
-}
-
-- (void)vimPage:(NSView*)page {
-  _shortcut = Choice(page, @"打开浮窗", 0);
-  for (NSString* label in SZBKeyboard.vimShortcuts) Item(_shortcut, label, label);
-  Caption(page, @"也可以从输入法菜单选择「用 Vim 编辑…」。", NSMakeRect(135, 33, 402, 29), YES);
-  _scope = Choice(page, @"初始编辑范围", 77);
-  Item(_scope, @"自动", @"auto");
-  Item(_scope, @"当前行", @"line");
-  Item(_scope, @"全文或附近多行", @"document");
-  Caption(
-      page,
-      @"自动时优先使用选区。短的纯文本显示全文，富文本或长文从当前行开始。普通模式按 ⌃N 或 ⌃P 切换。",
-      NSMakeRect(135, 111, 398, 60), YES);
-  _numbers = Check(page, @"显示行号", 176);
-  _expand = Check(page, @"将 Tab 展开为空格（每 4 列对齐）", 210);
-  Caption(page, @"写回原处", NSMakeRect(12, 267, 112, 22));
-  Caption(
-      page,
-      @"按 ⌃↩ 或输入 :wq 保存，:q! 放弃。只能读取选区时会整体替换选区。无法核对输入位置时可以复制草稿。",
-      NSMakeRect(135, 267, 398, 64), YES);
 }
 
 - (void)toolsPage:(NSView*)page {
@@ -225,11 +202,6 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "小写字母组码，↑↓ 移行，←→ 改组词位置。\n"
                   "空格或 1 选首列，2–9 选对应列，0 选第 10 列。每行数量可在「输入」里设置。\n"
                   "单按 Shift 切换中英文，回车输入编码原文，Esc 清除组字。\n\n"
-                  "Vim 编辑\n"
-                  "i 插入，Esc 返回普通模式，hjkl 移动，v 选择，u 撤销。\n"
-                  "插入和搜索时单按 Shift、Control 或 F2 切换中英文。\n"
-                  "普通模式按 ⌃N / ⌃P 切换范围，保留草稿并重置撤销历史。\n"
-                  "用 :w、:wq、:x 或 ⌃↩ 保存并退出。:q! 放弃。\n\n"
                   "设置与 szvim 选项\n"
                   "拼音方案   --shuangpin NAME、--full、--ziranma\n"
                   "键盘布局   --keyboard-layout NAME 或 JSON 文件、--export-layout\n"
@@ -264,7 +236,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSError* error = nil;
   _original = [_engine readConfiguration:&error];
   _apply.enabled = _original != nil;
-  [self message:error ? error.localizedDescription : @"设置同时用于常规输入和 Vim 浮窗。"
+  [self message:error ? error.localizedDescription : @"设置用于常规中文输入。"
           error:error != nil];
   NSDictionary* config = _original ? _original : _engine.configuration;
   if (_scheme.numberOfItems > (NSInteger)naive_pinyin::ShuangpinSchemes().size() + 1)
@@ -280,10 +252,6 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _english.state = Flag(config[@"english"]);
   _comma.state = Flag(config[@"dynamic_comma"]);
   _lm.state = [SZBLEngine usesLanguageModel:config];
-  _numbers.state = Flag(config[@"line_numbers"], YES);
-  _expand.state = Flag(config[@"expand_tab"], YES);
-  Select(_shortcut, [SZBKeyboard shortcutForSettings:config]);
-  Select(_scope, config[@"vim_scope"]);
 }
 
 - (void)setLayout:(NSString*)name {
@@ -305,7 +273,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _layoutInfo.stringValue =
       [layout isEqual:@"system"]
           ? @"保留系统产生的字符。选择内置布局后按物理键位映射。"
-          : (_export.enabled ? @"作用于拼音、英文和 Vim 命令。粘贴时保留原文。" : layout);
+          : (_export.enabled ? @"作用于拼音和英文输入。粘贴时保留原文。" : layout);
   _layoutInfo.toolTip = _layoutInfo.stringValue;
 }
 
@@ -366,10 +334,6 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     }
   }
   config[@"dynamic_comma"] = @(_comma.state == NSControlStateValueOn);
-  config[@"vim_shortcut"] = _shortcut.selectedItem.representedObject;
-  config[@"vim_scope"] = _scope.selectedItem.representedObject;
-  config[@"line_numbers"] = @(_numbers.state == NSControlStateValueOn);
-  config[@"expand_tab"] = @(_expand.state == NSControlStateValueOn);
   NSError* error = nil;
   if (![_engine applyConfiguration:config replacing:_original error:&error]) {
     [self message:error.localizedDescription error:YES];
@@ -378,7 +342,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _original = [config copy];
   _result.string = @"";
   if (self.didApply) self.didApply();
-  [self message:@"已应用。下次打开浮窗时使用新的编辑选项。" error:NO];
+  [self message:@"已应用。" error:NO];
 }
 
 - (void)query:(id)sender {
@@ -403,7 +367,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   if (sender.tag >= 3) {
     auto alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithFormat:@"确定要%@「手自笔录」吗？", sender.title];
-    alert.informativeText = @"未保存的浮窗草稿可能会丢失。";
+    alert.informativeText = @"输入法服务将退出并重新加载。";
     [alert addButtonWithTitle:@"取消"];
     [alert addButtonWithTitle:sender.title];
     if (alert.runModal != NSAlertSecondButtonReturn) return;

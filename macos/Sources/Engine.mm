@@ -3,11 +3,11 @@
 // Distributed under the GPL-3.0; see LICENSE.
 #import "Engine.h"
 #import "Keyboard.h"
-#include "editor.h"
-
 #include <cstring>
+#include <string>
 
 #include <naive_pinyin/c_api.h>
+#include "../../naive_pinyin/src/engine.h"
 
 static BOOL Fail(NSError** error, NSString* message) {
   if (error) {
@@ -120,7 +120,7 @@ withIntermediateDirectories:YES
     return Fail(error, @"keyboard_layout 应为布局名称或 JSON 文件路径。");
   SZBKeyboard* keyboard = [[SZBKeyboard alloc] initWithName:layout error:error];
   if (!keyboard) return NO;
-  for (NSString* key in @[@"english", @"no_lm", @"line_numbers", @"expand_tab"]) {
+  for (NSString* key in @[@"english", @"no_lm"]) {
     if (settings[key] && ![settings[key] isKindOfClass:NSNumber.class])
       return Fail(error, [key stringByAppendingString:@" 应为布尔值。"]);
   }
@@ -202,14 +202,8 @@ withIntermediateDirectories:YES
   return YES;
 }
 
-- (void)dispatchKey:(NSString*)key toEditor:(szvim::Editor&)editor {
-  auto before = editor.commits();
-  editor.Key(key.UTF8String, *static_cast<szvim::Engine*>(_ctx));
-  if (before != editor.commits()) _dirty = YES;
-}
-
 - (BOOL)canTypeSemicolon:(NSString*)input caret:(NSUInteger)caret {
-  return static_cast<szvim::Engine*>(_ctx)->CanTypeSemicolon(input.UTF8String, caret);
+  return static_cast<naive_pinyin::EngineImpl*>(_ctx)->CanTypeSemicolon(input.UTF8String, caret);
 }
 
 // mappings.json：用户目录没有就从 bundle 内置默认表拷一份（可手动改）。

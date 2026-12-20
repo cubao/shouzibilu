@@ -4,10 +4,6 @@
 #import <Foundation/Foundation.h>
 
 @class SZBKeyboard;
-namespace szvim {
-class Editor;
-}
-
 NS_ASSUME_NONNULL_BEGIN
 
 // 进程内单实例（由 AppDelegate 持有，所有 InputController 共享）。
@@ -33,8 +29,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)usesLanguageModel:(NSDictionary*)configuration;
 + (NSInteger)candidateColumnsForConfiguration:(NSDictionary*)configuration;
 
-// 编辑器只在派发按键时借用引擎。重载不会留下指向旧引擎的指针。
-- (void)dispatchKey:(NSString*)key toEditor:(szvim::Editor&)editor;
 - (BOOL)canTypeSemicolon:(NSString*)input caret:(NSUInteger)caret;
 
 // 查询候选。返回 [{@"text": NSString, @"consumed": NSNumber,

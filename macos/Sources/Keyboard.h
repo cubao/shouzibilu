@@ -7,13 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSString* name;
 - (nullable instancetype)initWithName:(NSString*)name error:(NSError**)error;
 + (nullable NSData*)exportLayout:(NSString*)name error:(NSError**)error;
-+ (NSArray<NSString*>*)vimShortcuts;
-+ (NSString*)shortcutForSettings:(NSDictionary*)settings;
-- (BOOL)opensVim:(NSEvent*)event settings:(NSDictionary*)settings;
-
 // nil for non-printable keys. Do not apply to paste or application shortcuts.
 - (nullable NSString*)characterForEvent:(NSEvent*)event;
-- (nullable NSString*)editorKeyForEvent:(NSEvent*)event;
 @end
 
 NS_ASSUME_NONNULL_END
