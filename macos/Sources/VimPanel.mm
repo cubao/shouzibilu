@@ -63,6 +63,7 @@ NSAttributedString* Candidates(const Composition& c) {
   NSTextField *_mode, *_language, *_status, *_candidates, *_hint, *_position, *_scopeHint;
   NSButton *_copy, *_paste, *_cancel, *_save;
   NSRect _caret;
+  NSEventModifierFlags _held;
   NSEventModifierFlags _tap;
 }
 
@@ -74,6 +75,10 @@ NSAttributedString* Candidates(const Composition& c) {
                            defer:NO];
   if (self) {
     _session = session;
+    __weak SZBVimPanel* weak = self;
+    session.didFinishSaving = ^{
+      if (weak.active) [weak refresh];
+    };
     _engine = engine;
     self.title = @"手自笔录 · Vim";
     self.level = NSStatusWindowLevel;
@@ -151,7 +156,7 @@ NSAttributedString* Candidates(const Composition& c) {
 - (void)suspend {
   if (!_session) return;
   _active = NO;
-  _tap = 0;
+  _held = _tap = 0;
   [_session.target suspend];
   [self orderOut:nil];
   if (!_session.dirty && _session.editor.composition().raw.empty()) [self discard];
@@ -189,12 +194,12 @@ NSAttributedString* Candidates(const Composition& c) {
     [_scopes setWidth:74 forSegment:i];
     if (scope == _session.scope) _scopes.selectedSegment = i;
   }
-  _scopes.enabled = scopes.count > 1;
+  _scopes.enabled = scopes.count > 1 && !_session.saving;
   CGFloat controls = 74 * scopes.count + 14;
   _scopes.frame = NSMakeRect(w - controls - 12, 9, controls, 28);
   _scopeHint.frame = NSMakeRect(w - controls - 125, 14, 102, 19);
   _scopeHint.stringValue =
-      scopes.count > 1 ? (editor.mode() == Mode::Normal ? @"Tab 切换范围" : @"普通模式按 Tab")
+      scopes.count > 1 ? (editor.mode() == Mode::Normal ? @"⌃N / ⌃P 切换" : @"普通模式按 ⌃N")
                        : @"";
   _mode.stringValue = @(editor.ModeName());
   [_mode sizeToFit];
@@ -261,6 +266,7 @@ NSAttributedString* Candidates(const Composition& c) {
   _cancel.frame = NSMakeRect(w - 204, y, 75, 32);
   _save.frame = NSMakeRect(w - 124, y, 114, 32);
   _save.enabled = _session.target.writable;
+  _paste.enabled = _cancel.enabled = !_session.saving;
   _save.title = _session.changesOutsideScope ? @"保存全部  ⌃↩" : @"保存  ⌃↩";
 
   CGFloat h = y + 43;
@@ -307,23 +313,25 @@ NSAttributedString* Candidates(const Composition& c) {
   constexpr auto cmd = NSEventModifierFlagCommand;
   auto mods = event.modifierFlags & (shift | ctrl | cmd | NSEventModifierFlagOption);
   if (event.type == NSEventTypeFlagsChanged) {
-    auto previous = _tap;
-    auto code = event.keyCode;
-    auto changed = (code == kVK_Shift || code == kVK_RightShift)       ? shift
-                   : (code == kVK_Control || code == kVK_RightControl) ? ctrl
-                                                                       : 0;
-    _tap = mods == changed && !previous ? mods : 0;
-    if (!mods && previous && previous == changed) {
-      [_session key:changed == shift ? @"Shift" : @"Control"];
+    // Chrome can deliver the same flagsChanged twice via IMK. Only arm
+    // on an actual transition from no modifiers to a single modifier.
+    if (mods == _held) return NO;
+    auto released = _tap;
+    _tap = !_held && (mods == shift || mods == ctrl) ? mods : 0;
+    _held = mods;
+    if (!mods && released) {
+      [_session key:released == shift ? @"Shift" : @"Control"];
       [self refresh];
     }
     return NO;
   }
   if (event.type != NSEventTypeKeyDown) return NO;
+  _held = mods;
   _tap = 0;
+  if (_session.saving) return YES;
   auto code = event.keyCode;
   if (mods == ctrl && code == kVK_Space) return NO;
-  if ([SZBKeyboard opensVim:event settings:_engine.configuration]) {
+  if ([_engine.keyboard opensVim:event settings:_engine.configuration]) {
     if (!event.isARepeat) [self cancelAction:nil];
   } else if (((mods == ctrl || mods == cmd) &&
               (code == kVK_Return || code == kVK_ANSI_KeypadEnter)) ||

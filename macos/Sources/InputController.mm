@@ -107,13 +107,14 @@ static NSString* MapPunct(unichar ch) {
     // The target also checks the remote identifier and original text on
     // save. Stop routing immediately if the event proxy itself has changed.
     if (IsSecureEventInputEnabled() ||
-        (_vim.session.target.writable && ![_vim.session.target belongsToClient:client])) {
+        ((_vim.session.target.writable || _vim.session.saving) &&
+         ![_vim.session.target belongsToClient:client])) {
       [_vim suspend];
       return NO;
     }
     return [_vim handleInput:event];
   }
-  if ([SZBKeyboard opensVim:event settings:self.engine.configuration]) {
+  if ([self.engine.keyboard opensVim:event settings:self.engine.configuration]) {
     if (!event.isARepeat) [self toggleVim:client];
     return YES;
   }
@@ -719,7 +720,10 @@ static NSString* MapPunct(unichar ch) {
 
 // 菜单 action 挂在控制器自身（挂 AppDelegate 时输入法菜单里不触发）。
 - (void)vimAction:(id)sender {
-  [self.input toggleVim:self.client];
+  // IMK supplies the client that invoked this menu command in its action
+  // dictionary. A direct NSMenuItem action has no such dictionary.
+  id client = [sender isKindOfClass:NSDictionary.class] ? sender[kIMKCommandClientName] : nil;
+  [self.input toggleVim:client ? client : self.client];
 }
 
 - (void)toggleASCIIModeAction:(id)sender {

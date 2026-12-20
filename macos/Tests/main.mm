@@ -128,7 +128,57 @@ static NSString* fields;
 }
 @end
 
+// Chromium over IMK can expose a bounded cache, reject overlong reads,
+// generate a different identifier each time and update text asynchronously.
+@interface ExactClient : TestClient
+@property BOOL delayed;
+@property NSUInteger radius;
+@end
+@implementation ExactClient
+- (NSInteger)length {
+  return 0;
+}
+- (NSString*)uniqueClientIdentifierString {
+  return NSProcessInfo.processInfo.globallyUniqueString;
+}
+- (NSAttributedString*)attributedSubstringFromRange:(NSRange)r {
+  NSRange caret = self.view.selectedRange;
+  if (NSMaxRange(r) > self.view.string.length ||
+      (_radius && (r.location + _radius < caret.location ||
+                   NSMaxRange(r) > NSMaxRange(caret) + _radius)))
+    return nil;
+  return [self.view.textStorage attributedSubstringFromRange:r];
+}
+- (void)insertText:(id)value replacementRange:(NSRange)r {
+  if (![value length]) return;
+  if (!_delayed) return [super insertText:value replacementRange:r];
+  [self.calls addObject:[NSValue valueWithRange:r]];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self.view insertText:value replacementRange:r];
+  });
+}
+@end
+
 namespace {
+void WaitFor(BOOL (^ready)(void)) {
+  NSDate* end = [NSDate dateWithTimeIntervalSinceNow:2];
+  while (!ready() && end.timeIntervalSinceNow > 0)
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+  ASSERT(ready());
+}
+
+NSString* Save(SZBTextTarget* target, const EditPlan& plan) {
+  __block NSString* error;
+  __block BOOL finished = NO;
+  [target save:plan completion:^(NSString* result) {
+    ASSERT(!finished);
+    error = result;
+    finished = YES;
+  }];
+  WaitFor(^BOOL { return finished; });
+  return error;
+}
+
 TEST(macos, appkit_bold_insertion_and_disjoint_changes) {
   auto host = [[TestClient alloc] initWithText:@"😀 前段加粗文字，后段"
                                      selection:NSMakeRange(6, 0)];
@@ -141,7 +191,7 @@ TEST(macos, appkit_bold_insertion_and_disjoint_changes) {
   EditPlan plan(Scalars(target.source.string));
   plan.Replace({9, 10}, U"末");
   plan.Replace({6, 6}, U"很");
-  NSString* error = [target save:plan];
+  NSString* error = Save(target, plan);
   if (error) NSLog(@"AppKit test: %@", error);
   ASSERT(!error);
   ASSERT([host.view.string isEqual:@"😀 前段加粗很文字，末段"]);
@@ -165,7 +215,7 @@ TEST(macos, preserve_mixed_styles_and_repeated_characters) {
   EditPlan plan(Scalars(target.source.string));
   plan.Replace({5, 5}, U"哈");
   plan.Replace({0, 4}, U"a😀中d");
-  ASSERT(![target save:plan]);
+  ASSERT(!Save(target, plan));
   ASSERT([host.view.string isEqual:@"a😀中d哈哈哈哈哈"]);
   ASSERT(NSEqualRanges(host.calls.firstObject.rangeValue, NSMakeRange(5, 0)));
   for (NSUInteger i = 0; i < host.view.string.length; ++i) {
@@ -184,7 +234,7 @@ TEST(macos, write_complete_composed_characters) {
   plan.Replace({1, 3}, U"e\u0300");
   plan.Replace({4, 5}, U"👩");
   plan.Replace({8, 9}, U"👦");
-  ASSERT(![target save:plan]);
+  ASSERT(!Save(target, plan));
   ASSERT([host.view.string isEqual:@"甲e\u0300乙👩‍👩‍👦丙"]);
   ASSERT_EQ(host.calls.count, 2u);
   ASSERT(NSEqualRanges(host.calls[0].rangeValue, NSMakeRange(4, 8)));
@@ -197,14 +247,14 @@ TEST(macos, rejected_and_interrupted_writes) {
   EditPlan plan(Scalars(target.source.string));
   plan.Replace({1, 2}, U"");
   plan.Replace({2, 2}, U"!");
-  ASSERT([target save:plan] && !host.calls.count);
+  ASSERT(Save(target, plan) && !host.calls.count);
   plan.Replace({1, 1}, U"\ufffc");
   plan.Replace({0, 0}, U"?");
   __weak SZBTextTarget* weak = target;
   host.afterWrite = ^{
     [weak suspend];
   };
-  ASSERT([target save:plan]);
+  ASSERT(Save(target, plan));
   ASSERT_EQ(host.calls.count, 1u);
   ASSERT(!target.writable && ![target resumeInClient:(id)host]);
 }
@@ -223,7 +273,7 @@ TEST(macos, no_op_and_conflicts_never_write) {
     if (action == 3) host.identity = @"different-field";
     if (action == 4) [target invalidate];
     if (action == 5) host.marked = YES;
-    ASSERT(([target save:plan] != nil) == (action != 0));
+    ASSERT((Save(target, plan) != nil) == (action != 0));
     ASSERT(!host.calls.count);
   }
 }
@@ -237,7 +287,7 @@ TEST(macos, limited_clients) {
   EditPlan d(U"two");
   d.Replace({0, 1}, U"T");
   d.Replace({2, 3}, U"O");
-  ASSERT(![target save:d]);
+  ASSERT(!Save(target, d));
   ASSERT_EQ(host.calls.count, 1u);
   ASSERT_EQ(host.calls.lastObject.rangeValue.location, (NSUInteger)NSNotFound);
   ASSERT([host.view.string isEqual:@"one TwO"]);
@@ -248,12 +298,12 @@ TEST(macos, limited_clients) {
   ASSERT_EQ(target.access, SZBAccessInsertion);
   EditPlan insert(U"");
   insert.Replace({0, 0}, U"字");
-  ASSERT(![target save:insert]);
+  ASSERT(!Save(target, insert));
   ASSERT([host.view.string isEqual:@"one字 TwO"]);
   host.noSelection = YES;
   target = host.capture;
   ASSERT_EQ(target.access, SZBAccessCopyOnly);
-  ASSERT([target save:insert]);
+  ASSERT(Save(target, insert));
   ASSERT_EQ(host.calls.count, 2u);
 }
 
@@ -264,9 +314,9 @@ TEST(macos, ignore_range_stops_after_one_unconfirmed_write) {
   EditPlan d(U"a b c");
   d.Replace({0, 1}, U"1");
   d.Replace({4, 5}, U"2");
-  ASSERT([target save:d]);
+  ASSERT(Save(target, d));
   ASSERT(!target.writable);
-  ASSERT([target save:d]);
+  ASSERT(Save(target, d));
   ASSERT_EQ(host.calls.count, 1u);
 }
 
@@ -279,9 +329,142 @@ TEST(macos, bounded_window_uses_absolute_ranges) {
   EditPlan d(Scalars(target.source.string));
   size_t p = target.selection.location;
   d.Replace({p, p}, U"汉字");
-  ASSERT(![target save:d]);
+  ASSERT(!Save(target, d));
   ASSERT(NSEqualRanges(host.calls.firstObject.rangeValue, NSMakeRange(31234, 0)));
 }
+
+TEST(macos, exact_reads_zero_length_and_volatile_identifier) {
+  for (NSUInteger caret : {0u, 2u, 4u, 8u}) {
+    auto host = [[ExactClient alloc] initWithText:@"😀甲乙丙丁😀" selection:NSMakeRange(caret, 0)];
+    auto target = host.capture;
+    ASSERT(target.access == SZBAccessDocument && target.partial);
+    ASSERT([target.source.string isEqual:host.view.string]);
+    ASSERT_EQ(target.selection.location, caret);
+    EditPlan plan(Scalars(target.source.string));
+    plan.Replace({1, 2}, U"");
+    ASSERT(!Save(target, plan));
+    ASSERT([host.view.string isEqual:@"😀乙丙丁😀"]);
+    ASSERT_EQ(host.calls.count, 1u);
+    ASSERT(NSEqualRanges(host.calls.firstObject.rangeValue, NSMakeRange(0, 3)));
+  }
+  auto host = [[ExactClient alloc] initWithText:@"aabb" selection:NSMakeRange(1, 0)];
+  auto target = host.capture;
+  EditPlan plan(U"aabb");
+  plan.Replace({0, 1}, U"c");
+  host.view.string = @"aabb😀";
+  host.view.selectedRange = NSMakeRange(1, 0);
+  ASSERT(Save(target, plan) && !host.calls.count);
+  [target suspend];
+  ASSERT(![target resumeInClient:(id)host]);
+}
+
+TEST(macos, deferred_write_confirmation_is_ordered_and_never_replays) {
+  auto host = [[ExactClient alloc] initWithText:@"alpha\n一二三\nlast" selection:NSMakeRange(7, 2)];
+  host.delayed = YES;
+  auto vim = [[SZBVimSession alloc] initWithTarget:host.capture engine:engine english:YES];
+  ASSERT_EQ(vim.scope, SZBScopeSelection);
+  [vim key:@"Ctrl+N"];
+  ASSERT_EQ(vim.scope, SZBScopeLine);
+  [vim key:@"x"];
+  [vim key:@"Ctrl+N"];
+  ASSERT_EQ(vim.scope, SZBScopeDocument);
+  [vim key:@"G"];
+  [vim key:@"A"];
+  [vim paste:@"!"];
+  [vim save];
+  ASSERT(vim.saving && host.calls.count == 1);
+  [vim save];
+  [vim key:@"x"];
+  [vim paste:@"x"];
+  ASSERT_EQ(host.calls.count, 1u);
+  WaitFor(^BOOL { return !vim.saving; });
+  ASSERT(vim.closed && host.calls.count == 2);
+  ASSERT([host.view.string isEqual:@"alpha\n一三\nlast!"]);
+  ASSERT(host.calls.firstObject.rangeValue.location > host.calls.lastObject.rangeValue.location);
+
+  host.view.selectedRange = NSMakeRange(2, 0);
+  auto next = [[SZBVimSession alloc] initWithTarget:host.capture engine:engine english:YES];
+  [next switchTo:SZBScopeDocument];
+  [next key:@"x"];
+  [next key:@"G"];
+  [next key:@"A"];
+  [next paste:@"?"];
+  [next save];
+  [next.target suspend];
+  WaitFor(^BOOL { return !next.saving; });
+  ASSERT(!next.closed && next.notice.length && !next.target.writable);
+  ASSERT_EQ(host.calls.count, 3u);
+}
+
+TEST(macos, moving_browser_window_confirms_only_visible_changes) {
+  for (bool insert : {false, true}) {
+    auto host = [[ExactClient alloc] initWithText:@"123456789一二三四五六七八九"
+                                       selection:NSMakeRange(9, 0)];
+    host.radius = 5;
+    host.delayed = YES;
+    auto target = host.capture;
+    ASSERT([target.source.string isEqual:@"56789一二三四五"]);
+    ASSERT_EQ(target.selection.location, 5u);
+    EditPlan plan(Scalars(target.source.string));
+    if (insert) plan.Replace({5, 5}, U"汉");
+    else plan.Replace({5, 6}, U"");
+    ASSERT(!Save(target, plan));
+    ASSERT_EQ(host.calls.count, 1u);
+    ASSERT([host.view.string isEqual:insert ? @"123456789汉一二三四五六七八九"
+                                             : @"123456789二三四五六七八九"]);
+  }
+  auto host = [[ExactClient alloc] initWithText:@"" selection:NSMakeRange(0, 0)];
+  auto target = host.capture;
+  EditPlan plan(U"");
+  plan.Replace({0, 0}, U"X");
+  ASSERT(!Save(target, plan));
+  ASSERT([host.view.string isEqual:@"X"]);
+  ASSERT(NSEqualRanges(host.calls.firstObject.rangeValue, NSMakeRange(0, 0)));
+}
+
+TEST(macos, browser_deletion_at_start_of_bounded_text) {
+  auto host = [[ExactClient alloc] initWithText:@"一二三四五六七八九" selection:NSMakeRange(1, 0)];
+  host.radius = 5;
+  auto target = host.capture;
+  ASSERT([target.source.string isEqual:@"一二三四五六"]);
+  EditPlan plan(Scalars(target.source.string));
+  plan.Replace({1, 2}, U"");
+  ASSERT(!Save(target, plan));
+  ASSERT([host.view.string isEqual:@"一三四五六七八九"]);
+  ASSERT_EQ(host.calls.count, 1u);
+}
+
+TEST(macos, delayed_delete_rechecks_position_and_rejects_stale_echo) {
+  auto host = [[ExactClient alloc] initWithText:@"字" selection:NSMakeRange(0, 0)];
+  auto target = host.capture;
+  EditPlan plan(U"字");
+  plan.Replace({0, 1}, U"");
+  __block BOOL finished = NO;
+  [target save:plan completion:^(NSString* error) {
+    ASSERT(error.length);
+    finished = YES;
+  }];
+  ASSERT(!finished);
+  host.view.selectedRange = NSMakeRange(1, 0);
+  WaitFor(^BOOL { return finished; });
+  ASSERT([host.view.string isEqual:@"字"]);
+
+  // A stale prefix of repeated characters must not authorize a second patch.
+  auto stale = [[ExactClient alloc] initWithText:@"一二哈哈哈" selection:NSMakeRange(2, 0)];
+  target = stale.capture;
+  EditPlan edits(U"一二哈哈哈");
+  edits.Replace({4, 5}, U"");
+  edits.Replace({0, 1}, U"三");
+  __weak ExactClient* weak = stale;
+  stale.afterWrite = ^{
+    weak.view.string = @"一二哈哈哈";
+    weak.view.selectedRange = NSMakeRange(2, 0);
+  };
+  ASSERT(Save(target, edits));
+  ASSERT_EQ(stale.calls.count, 1u);
+  ASSERT(!target.writable);
+}
+
 void Keys(SZBVimSession* vim, View sequence) {
   for (char32_t c : sequence) {
     if (c == 27) [vim key:@"Escape"];
@@ -461,9 +644,24 @@ TEST(macos, physical_layouts_and_shortcuts) {
     ASSERT([[keys editorKeyForEvent:KeyEvent(kVK_LeftArrow, @"")] isEqual:@"ArrowLeft"]);
   }
   auto event = KeyEvent(kVK_ANSI_V, @"v", NSEventModifierFlagShift | NSEventModifierFlagControl);
-  ASSERT([SZBKeyboard opensVim:event settings:@{}]);
-  ASSERT(![SZBKeyboard opensVim:event settings:@{@"vim_shortcut": @"仅菜单"}]);
-  ASSERT([SZBKeyboard opensVim:KeyEvent(kVK_F6, @"") settings:@{@"vim_shortcut": @"F6"}]);
+  auto keys = [[SZBKeyboard alloc] initWithName:@"system" error:nil];
+  ASSERT([keys opensVim:event settings:@{}]);
+  ASSERT(![keys opensVim:event settings:@{@"vim_shortcut": @"仅菜单"}]);
+  ASSERT([keys opensVim:KeyEvent(kVK_F6, @"") settings:@{@"vim_shortcut": @"F6"}]);
+  auto mods = NSEventModifierFlagShift | NSEventModifierFlagControl;
+  auto dvorakV = KeyEvent(kVK_ANSI_Period, @"V", mods);
+  ASSERT([keys opensVim:dvorakV settings:@{}]);
+  ASSERT(![keys opensVim:dvorakV settings:@{@"vim_shortcut": @"F6"}]);
+  ASSERT(![keys opensVim:KeyEvent(kVK_ANSI_Period, @">", mods) settings:@{}]);
+  ASSERT(![keys opensVim:KeyEvent(kVK_ANSI_V, @"K", mods) settings:@{}]);
+  ASSERT([keys opensVim:KeyEvent(kVK_ANSI_V, @"", mods) settings:@{}]);
+  ASSERT(![keys editorKeyForEvent:KeyEvent(kVK_ANSI_N, @"b", NSEventModifierFlagControl)]);
+  ASSERT([[keys editorKeyForEvent:KeyEvent(kVK_ANSI_L, @"n", NSEventModifierFlagControl)]
+      isEqual:@"Ctrl+N"]);
+  ASSERT(![keys opensVim:KeyEvent(kVK_ANSI_Period, @"V", mods | NSEventModifierFlagOption)
+                settings:@{}]);
+  keys = [[SZBKeyboard alloc] initWithName:@"dvorak" error:nil];
+  ASSERT([keys opensVim:KeyEvent(kVK_ANSI_Period, @">", mods) settings:@{}]);
 }
 
 TEST(macos, regular_input_vim_and_return) {
@@ -493,7 +691,11 @@ TEST(macos, regular_input_vim_and_return) {
                            isARepeat:NO
                              keyCode:kVK_Shift];
   };
+  type(flags(0));  // Release Shift from A, which must not be a tap.
+  ASSERT(!router.vim.session.editor.english());
   type(flags(NSEventModifierFlagShift));
+  type(flags(NSEventModifierFlagShift));  // Duplicate IMK notification.
+  type(flags(0));
   type(flags(0));
   ASSERT(router.vim.session.editor.english());
   ASSERT(type(KeyEvent(kVK_ANSI_X, @"x")));
@@ -533,6 +735,44 @@ TEST(macos, changed_event_client_cannot_save_a_draft) {
   ASSERT(router.vim.active && !router.vim.session.target.writable);
   ASSERT([router handleEvent:save client:(id)other]);
   ASSERT(!other.calls.count && !first.calls.count);
+  [router close];
+}
+
+TEST(macos, modifier_taps_in_insert_and_search_ignore_chords) {
+  auto app = [[TestApp alloc] init];
+  auto router = [[TestInput alloc] initWithApp:app];
+  auto host = [[TestClient alloc] initWithText:@"一行" selection:NSMakeRange(0, 0)];
+  [router toggleVim:(id)host];
+  auto vim = router.vim.session;
+  auto flags = [&](unsigned short code, NSEventModifierFlags mods) {
+    auto event = [NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint
+                             modifierFlags:mods timestamp:0 windowNumber:0 context:nil
+                                characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO
+                                   keyCode:code];
+    for (int i = 0; i < 2; ++i) [router handleEvent:event client:(id)host];
+  };
+  constexpr auto ctrl = NSEventModifierFlagControl;
+  constexpr auto shift = NSEventModifierFlagShift;
+  for (NSString* key in @[@"i", @"/"]) {
+    [vim key:key];
+    flags(kVK_RightControl, ctrl);
+    flags(kVK_RightControl, 0);
+    ASSERT(vim.editor.english());
+    flags(kVK_Shift, shift);
+    [router handleEvent:KeyEvent(kVK_ANSI_X, @"X", shift) client:(id)host];
+    flags(kVK_Shift, 0);
+    ASSERT(vim.editor.english());
+    flags(kVK_Control, ctrl);
+    flags(kVK_Shift, shift | ctrl);
+    flags(kVK_Control, shift);
+    flags(kVK_Shift, 0);
+    ASSERT(vim.editor.english());
+    flags(kVK_RightShift, shift);
+    flags(kVK_RightShift, 0);
+    ASSERT(!vim.editor.english());
+    [vim key:@"Escape"];
+  }
+  ASSERT([host.view.string isEqual:@"一行"]);
   [router close];
 }
 

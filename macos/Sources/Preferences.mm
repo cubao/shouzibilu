@@ -184,7 +184,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   Item(_scope, @"全文或附近多行", @"document");
   Caption(
       page,
-      @"自动时优先使用选区。短的纯文本显示全文，富文本或长文从当前行开始。普通模式下按 Tab 循环切换。",
+      @"自动时优先使用选区。短的纯文本显示全文，富文本或长文从当前行开始。普通模式按 ⌃N 或 ⌃P 切换。",
       NSMakeRect(135, 111, 398, 60), YES);
   _numbers = Check(page, @"显示行号", 176);
   _expand = Check(page, @"将 Tab 展开为空格（每 4 列对齐）", 210);
@@ -228,7 +228,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "Vim 编辑\n"
                   "i 插入，Esc 返回普通模式，hjkl 移动，v 选择，u 撤销。\n"
                   "插入和搜索时单按 Shift、Control 或 F2 切换中英文。\n"
-                  "普通模式按 Tab 切换范围，切换会保留草稿并重置撤销历史。\n"
+                  "普通模式按 ⌃N / ⌃P 切换范围，保留草稿并重置撤销历史。\n"
                   "用 :w、:wq、:x 或 ⌃↩ 保存并退出。:q! 放弃。\n\n"
                   "设置与 szvim 选项\n"
                   "拼音方案   --shuangpin NAME、--full、--ziranma\n"
@@ -245,8 +245,10 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   if (!self.window.visible) [self loadSettings];
   [super showWindow:sender];
   [self.window makeKeyAndOrderFront:nil];
-  if (@available(macOS 14.0, *)) [NSApp activate];
-  else [NSApp activateIgnoringOtherApps:YES];
+  // This is an explicit menu or --settings request. A shell cannot yield
+  // Terminal's activation to NSApp.activate, leaving keystrokes in the shell
+  // even when the settings window is already on top.
+  [NSApp activateIgnoringOtherApps:YES];
   // macOS can decline activation for a process started from a shell. The
   // window should still appear above the calling terminal in that case.
   if (!NSApp.active) [self.window orderFrontRegardless];

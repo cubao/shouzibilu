@@ -17,6 +17,8 @@ typedef NS_ENUM(NSInteger, SZBScope) {
 @property(nonatomic, readonly) const szvim::Editor& editor;
 @property(nonatomic, readonly) SZBTextTarget* target;
 @property(nonatomic, readonly) BOOL dirty;
+@property(nonatomic, readonly) BOOL saving;
+@property(nonatomic, copy, nullable) void (^didFinishSaving)(void);
 @property(nonatomic, readonly) BOOL closed;
 @property(nonatomic, readonly) BOOL changesOutsideScope;
 @property(nonatomic, readonly) SZBScope scope;

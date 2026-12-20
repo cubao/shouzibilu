@@ -57,6 +57,29 @@ NSString* ReadWindow(Client client, NSRange proposed, NSRange* actual) {
   return value;
 }
 
+// Chromium's IMK proxy can report a document length of zero and reject a
+// request extending even one unit past the available text. Find each edge
+// using exact reads anchored at the selection. An endpoint in the middle of
+// a surrogate pair can also fail, so try one unit farther before shrinking.
+NSUInteger ReadableSpan(Client client, NSUInteger anchor, NSUInteger limit, bool left) {
+  auto readable = [&](NSUInteger size) {
+    return Read(client, NSMakeRange(left ? anchor - size : anchor, size)) != nil;
+  };
+  if (!limit || readable(limit)) return limit;
+  if (limit > 2 && !readable(1) && !readable(2)) return 0;
+  NSUInteger low = 0, high = limit - 1;
+  while (low < high) {
+    NSUInteger mid = low + (high - low + 1) / 2;
+    if (readable(mid))
+      low = mid;
+    else if (mid < high && readable(mid + 1))
+      low = mid + 1;
+    else
+      high = mid - 1;
+  }
+  return low;
+}
+
 bool Rich(NSAttributedString* value) {
   if (!value.length) return false;
   NSRange run;
@@ -178,6 +201,31 @@ struct Write {
   NSAttributedString* value;
 };
 
+// IMK drops empty insertText: messages. For an exact-range-only client an
+// empty composition may also leave the browser's text cache stale. Retain
+// one unchanged neighbouring grapheme in the same replacement. Never reach
+// across another patch, a line break or an attachment to do this.
+void AnchorDeletions(NSAttributedString* source, std::vector<Write>& writes) {
+  for (size_t i = 0; i < writes.size(); ++i) {
+    auto& edit = writes[i];
+    if (edit.value.length) continue;
+    NSUInteger lower = i + 1 < writes.size() ? NSMaxRange(writes[i + 1].range) : 0;
+    NSUInteger upper = i ? writes[i - 1].range.location : source.length;
+    for (bool left : {true, false}) {
+      if (left ? edit.range.location <= lower : NSMaxRange(edit.range) >= upper) continue;
+      NSUInteger pos = left ? edit.range.location - 1 : NSMaxRange(edit.range);
+      NSRange anchor = [source.string rangeOfComposedCharacterSequenceAtIndex:pos];
+      auto keep = [source attributedSubstringFromRange:anchor];
+      if (anchor.location < lower || NSMaxRange(anchor) > upper ||
+          [keep.string containsString:@"\ufffc"] ||
+          [keep.string rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].length)
+        continue;
+      edit = {NSUnionRange(edit.range, anchor), keep};
+      break;
+    }
+  }
+}
+
 // Prepare the complete write list before mutating the client. The offscreen
 // preview uses the same attributes and edit boundaries, with no client calls.
 NSString* PlanWrites(NSAttributedString* current, const EditPlan& plan, SZBAccess access,
@@ -227,8 +275,13 @@ id Payload(NSAttributedString* s) {
   NSInteger _length;
   NSUInteger _base;
   BOOL _checkWindowEnd;
+  BOOL _exactOnly;
   BOOL _attempted;
   BOOL _suspended;
+  std::vector<Write> _writes;
+  size_t _sent;
+  NSMutableString* _expected;
+  NSString* _beforeWrite;
 }
 
 - (instancetype)initWithClient:(Client)client {
@@ -254,12 +307,20 @@ id Payload(NSAttributedString* s) {
     return;
   _initial = _client.selectedRange;
   if (!Valid(_initial) || _initial.length > kMaxContext) return;
-  if ([_client respondsToSelector:@selector(uniqueClientIdentifierString)])
-    _identifier = [_client.uniqueClientIdentifierString copy];
+  // Apple's IMK proxy wraps NSProcessInfo.globallyUniqueString and can
+  // generate a new value on *every call*, even in the same key event.
+  // Only use a repeatable token as an additional identity check. The IMK
+  // session, proxy, selection and original text are still checked separately.
+  if ([_client respondsToSelector:@selector(uniqueClientIdentifierString)]) {
+    NSString* token = [_client.uniqueClientIdentifierString copy];
+    if (token.length && [token isEqual:_client.uniqueClientIdentifierString]) _identifier = token;
+  }
 
   BOOL ranges = ![_client respondsToSelector:@selector(supportsProperty:)] ||
                 [_client supportsProperty:kTSMDocumentSupportDocumentAccessPropertyTag];
   _length = Length(_client);
+  BOOL empty = _length == 0 && !NSMaxRange(_initial);
+  if (ranges && _length == 0) _length = NSNotFound;
   if (_length != NSNotFound && NSMaxRange(_initial) > (NSUInteger)_length) return;
   if (ranges) {
     // A very large document exposes a bounded window around the selection.
@@ -282,8 +343,21 @@ id Payload(NSAttributedString* s) {
         if (![text.string isEqualToString:value]) text = nil;
       }
     }
+    if (!text && _length == NSNotFound) {
+      _exactOnly = YES;
+      NSUInteger before = ReadableSpan(_client, _initial.location, MIN(_initial.location, left), true);
+      NSUInteger end = NSMaxRange(_initial);
+      NSUInteger limit = MIN(kMaxContext - before - _initial.length, NSNotFound - end - 1);
+      NSUInteger after = ReadableSpan(_client, end, limit, false);
+      start = _initial.location - before;
+      size = before + _initial.length + after;
+      if (size || empty) {
+        text = Read(_client, NSMakeRange(start, size));
+        _checkWindowEnd = after < limit;
+      }
+    }
     if (text) {
-      _partial = size != (NSUInteger)_length;
+      _partial = size && size != (NSUInteger)_length;
       _base = start;
       _source = text;
       _selection = NSMakeRange(_initial.location - start, _initial.length);
@@ -331,11 +405,44 @@ id Payload(NSAttributedString* s) {
   if (_length != NSNotFound)
     return Length(_client) == _length - (NSInteger)_source.length + (NSInteger)size;
   if (!_checkWindowEnd) return YES;
-  NSRange actual;
-  // Probe one unit past the captured end to detect appends and failed
-  // deletions. Reading only the expected prefix could report false success.
-  return ReadWindow(_client, NSMakeRange(_base, size + 1), &actual) &&
-         NSEqualRanges(actual, NSMakeRange(_base, size));
+  // Reading only the expected prefix could miss an append or an ignored
+  // deletion. A single unit may be the first half of a surrogate pair.
+  return _base + size < NSNotFound - 2 && !ReadableSpan(_client, _base + size, 2, false);
+}
+
+- (BOOL)confirmedWrite {
+  NSRange all = NSMakeRange(_base, _expected.length);
+  if ([self matchesLength:all.length] && [Read(_client, all).string isEqualToString:_expected])
+    return YES;
+  if (!_exactOnly || !_expected.length) return NO;
+
+  // A fixed-size browser cache follows the caret. After an insertion it
+  // may drop the first unit, or expose another unit after a deletion.
+  // Verify the entire remaining overlap, including this edit and the next
+  // pending range. An unchanged or ambiguous prefix is never confirmation.
+  NSRange caret = _client.selectedRange;
+  if (!Valid(caret) || caret.location < _base || NSMaxRange(caret) > NSMaxRange(all)) return NO;
+  NSUInteger start = caret.location - ReadableSpan(_client, caret.location,
+                                                   caret.location - _base, true);
+  NSUInteger end = NSMaxRange(caret);
+  end += ReadableSpan(_client, end, NSMaxRange(all) - end, false);
+  NSRange local = NSMakeRange(start - _base, end - start);
+  if (!local.length) return NO;
+  // Even a window starting at offset zero can be clipped on the right.
+  // A deletion near the start can pull extra characters into view. Only
+  // accept a longer visible suffix if the new caret is closer to that edge.
+  if (!local.location && local.length == all.length &&
+      NSMaxRange(all) - NSMaxRange(caret) >= _source.length - NSMaxRange(_selection))
+    return NO;
+  const auto& last = _writes[_sent - 1];
+  if (local.location > last.range.location ||
+      NSMaxRange(local) < last.range.location + last.value.length ||
+      (_sent < _writes.size() && local.location > _writes[_sent].range.location))
+    return NO;
+  NSString* visible = Read(_client, NSMakeRange(start, local.length)).string;
+  return [visible isEqualToString:[_expected substringWithRange:local]] &&
+         (NSMaxRange(local) > _beforeWrite.length ||
+          ![visible isEqualToString:[_beforeWrite substringWithRange:local]]);
 }
 
 - (BOOL)resumeInClient:(Client)client {
@@ -367,7 +474,7 @@ id Payload(NSAttributedString* s) {
   return preview;
 }
 
-- (NSString*)save:(const EditPlan&)plan {
+- (NSString*)prepareSave:(const EditPlan&)plan {
   if (!self.writable) return @"无法验证原输入位置。请复制草稿。";
   if (!plan.dirty()) return nil;
   @try {
@@ -393,24 +500,84 @@ id Payload(NSAttributedString* s) {
       return nil;
     }
 
-    // Descending order leaves all pending offsets valid. There is no IMK
-    // transaction or success result, so re-read after *each* write. Never
-    // fall back to overwriting the whole input if a client ignores a range.
-    NSMutableString* expected = [current.string mutableCopy];
-    for (const auto& write : writes) {
-      if (_suspended || !_client) return @"写入中断，请核对原文并复制草稿。";
-      NSRange r = write.range;
-      [expected replaceCharactersInRange:r withString:write.value.string];
-      r.location += _base;
-      _attempted = YES;
-      [_client insertText:Payload(write.value) replacementRange:r];
-      if (![self sameClient] || ![self matchesLength:expected.length] ||
-          ![Read(_client, NSMakeRange(_base, expected.length)).string isEqualToString:expected])
-        return @"应用未确认写入，已停止。请核对原文，必要时复制草稿。";
-    }
+    if (_exactOnly) AnchorDeletions(current, writes);
+    _expected = [current.string mutableCopy];
+    _writes = std::move(writes);
+    _attempted = YES;
   } @catch (NSException*) {
     return _attempted ? @"写入中断，请核对原文并复制草稿。" : @"无法核对原文。请复制草稿。";
   }
   return nil;
+}
+
+// Check each issued patch before advancing to the next one. Chromium
+// publishes the changed text after the key event returns. Waiting inside
+// that event would deadlock the update. Only retry reads, never writes.
+- (void)advanceSave:(NSUInteger)retry completion:(void (^)(NSString*))done {
+  NSString* error = nil;
+  @try {
+    while (true) {
+      if (![self sameClient]) {
+        error = @"写入中断，请核对原文并复制草稿。";
+        break;
+      }
+      if (!_sent && _exactOnly && !_writes.front().value.length &&
+          (!NSEqualRanges(_initial, _client.selectedRange) ||
+           ![self matchesLength:_source.length] ||
+           ![Read(_client, NSMakeRange(_base, _source.length)).string isEqual:_source.string])) {
+        error = @"原输入位置或正文已改变，未写入。请复制草稿。";
+        break;
+      }
+      if (_sent && ![self confirmedWrite]) {
+        if (retry < 16) {
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC),
+                         dispatch_get_main_queue(), ^{
+                           [self advanceSave:retry + 1 completion:done];
+                         });
+          return;
+        }
+        error = _expected.length
+                    ? @"应用未确认写入，已停止。请核对原文，必要时复制草稿。"
+                    : @"已请求删除，应用未确认。请核对原文，已删除可用 :q! 关闭。";
+        break;
+      }
+      if (_sent == _writes.size()) break;
+      if (_suspended || !_client) {
+        error = @"写入中断，请核对原文并复制草稿。";
+        break;
+      }
+      const auto& write = _writes[_sent++];
+      NSRange r = write.range;
+      if (_exactOnly) _beforeWrite = [_expected copy];
+      [_expected replaceCharactersInRange:r withString:write.value.string];
+      r.location += _base;
+      retry = 0;
+      if (!write.value.length &&
+          [_client respondsToSelector:@selector(setMarkedText:selectionRange:replacementRange:)])
+        [_client setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:r];
+      else
+        [_client insertText:Payload(write.value) replacementRange:r];
+    }
+  } @catch (NSException*) {
+    error = @"写入中断，请核对原文并复制草稿。";
+  }
+  _writes.clear();
+  _beforeWrite = nil;
+  _expected = nil;
+  done(error);
+}
+
+- (void)save:(const EditPlan&)plan completion:(void (^)(NSString*))completion {
+  NSString* error = [self prepareSave:plan];
+  if (error || _writes.empty())
+    completion(error);
+  else if (_exactOnly && !_writes.front().value.length)
+    // A browser can drop cancellation of an empty composition during
+    // keyDown. Revalidate the target in the next turn before deleting.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self advanceSave:0 completion:completion];
+    });
+  else
+    [self advanceSave:0 completion:completion];
 }
 @end

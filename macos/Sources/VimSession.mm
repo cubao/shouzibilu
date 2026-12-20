@@ -136,7 +136,7 @@ using namespace szvim::mac;
 }
 
 - (void)switchTo:(SZBScope)scope {
-  if (_closed || scope == _scope || ![self.scopes containsObject:@(scope)]) return;
+  if (_closed || _saving || scope == _scope || ![self.scopes containsObject:@(scope)]) return;
   if (!_editor->composition().raw.empty() || _editor->mode() == Mode::Command ||
       _editor->mode() == Mode::Search) {
     _notice = @"请先完成输入或按 Esc，再切换范围。";
@@ -163,11 +163,13 @@ using namespace szvim::mac;
 }
 
 - (void)key:(NSString*)key {
-  if (_closed) return;
+  if (_closed || _saving) return;
   _notice = @"";
   _confirmDiscard = NO;
-  if (_editor->mode() == Mode::Normal && [key isEqual:@"Tab"]) {
-    [self cycleScopes:1];
+  // A browser may handle Tab navigation before the input method sees it.
+  if (_editor->mode() == Mode::Normal &&
+      ([key isEqual:@"Tab"] || [key isEqual:@"Ctrl+N"] || [key isEqual:@"Ctrl+P"])) {
+    [self cycleScopes:[key isEqual:@"Ctrl+P"] ? -1 : 1];
     return;
   }
   [_engine dispatchKey:key toEditor:*_editor];
@@ -181,7 +183,7 @@ using namespace szvim::mac;
 }
 
 - (void)paste:(NSString*)value {
-  if (_closed || !value.length) return;
+  if (_closed || _saving || !value.length) return;
   _confirmDiscard = NO;
   if (!_editor->composition().raw.empty()) {
     _notice = @"请先确认或取消拼音，再粘贴。";
@@ -217,7 +219,7 @@ using namespace szvim::mac;
 }
 
 - (void)save {
-  if (_closed) return;
+  if (_closed || _saving) return;
   _confirmDiscard = NO;
   if (!_editor->composition().raw.empty() || _editor->mode() == Mode::Command ||
       _editor->mode() == Mode::Search) {
@@ -226,15 +228,21 @@ using namespace szvim::mac;
   }
   // Escape finishes any pending rectangular insertion before computing edits.
   if (_editor->mode() == Mode::Insert) [_engine dispatchKey:@"Escape" toEditor:*_editor];
-  NSString* error = [_target save:*_plan];
-  if (error) {
-    _notice = error;
-    return;
-  }
-  [self close];
+  _saving = YES;
+  _notice = @"正在核对写回结果…";
+  __weak SZBVimSession* weak = self;
+  [_target save:*_plan completion:^(NSString* error) {
+    SZBVimSession* session = weak;
+    if (!session || session.closed) return;
+    session->_saving = NO;
+    session->_notice = error ? error : @"";
+    if (!error) [session close];
+    if (session.didFinishSaving) session.didFinishSaving();
+  }];
 }
 
 - (void)cancel {
+  if (_saving) return;
   if (!_confirmDiscard && (self.dirty || !_editor->composition().raw.empty())) {
     _confirmDiscard = YES;
     _notice = @"再按一次取消将放弃草稿。";

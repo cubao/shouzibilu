@@ -225,7 +225,7 @@ MACOS_FLAGS := $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -Iterminal
 MACOS_BIN   := $(APP)/Contents/MacOS/$(APP_NAME)
 IM_INSTALL  := $(HOME)/Library/Input Methods
 
-.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test macos-icons
+.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test macos-icons macos-chrome-test
 
 macos: $(APP)
 	@echo "已构建 $(APP)"
@@ -274,6 +274,14 @@ $(MACOS_TEST): $(wildcard macos/Tests/*.mm) $(filter-out $(MACOS_BUILD)/main.o,$
 
 macos-test: macos $(MACOS_TEST) macos/Tests/fields.html
 	$(MACOS_TEST) "$(abspath $(APP))" "$(abspath macos/Tests/fields.html)"
+
+# Opt-in only. Exercise the installed, selected input method in an isolated Chrome.
+$(MACOS_BUILD)/chrome_driver: macos/Tests/Chrome/driver.mm Makefile
+	mkdir -p $(MACOS_BUILD)
+	$(CXX) $(CXXFLAGS) -fobjc-arc $< -o $@ -framework Cocoa -framework Carbon
+
+macos-chrome-test: $(MACOS_BUILD)/chrome_driver
+	node macos/Tests/Chrome/test.cjs "$(abspath $<)"
 
 # 安装到用户输入法目录并注册。装完后在系统设置或菜单栏选中"手自笔录"。
 macos-dist: macos

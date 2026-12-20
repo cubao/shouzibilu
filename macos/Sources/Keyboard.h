@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSData*)exportLayout:(NSString*)name error:(NSError**)error;
 + (NSArray<NSString*>*)vimShortcuts;
 + (NSString*)shortcutForSettings:(NSDictionary*)settings;
-+ (BOOL)opensVim:(NSEvent*)event settings:(NSDictionary*)settings;
+- (BOOL)opensVim:(NSEvent*)event settings:(NSDictionary*)settings;
 
 // nil for non-printable keys. Do not apply to paste or application shortcuts.
 - (nullable NSString*)characterForEvent:(NSEvent*)event;

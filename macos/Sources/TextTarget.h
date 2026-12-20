@@ -40,8 +40,9 @@ typedef NS_ENUM(NSInteger, SZBAccess) {
 - (void)invalidate;
 // Project styles from the immutable snapshot, without querying the host.
 - (nullable NSAttributedString*)preview:(const szvim::EditPlan&)plan;
-// nil on success. A failed or unconfirmed write never retries at the caret.
-- (nullable NSString*)save:(const szvim::EditPlan&)plan;
+// Called once on the main thread, immediately for synchronous clients.
+// Only the read-back may retry. Never send a replacement twice.
+- (void)save:(const szvim::EditPlan&)plan completion:(void (^)(NSString* _Nullable error))completion;
 @end
 
 NS_ASSUME_NONNULL_END
