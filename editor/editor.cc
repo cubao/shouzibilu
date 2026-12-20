@@ -350,7 +350,7 @@ void Editor::NormalKey(const std::string& key) {
   if (key == "ArrowDown") c = 'j';
   if (key == "Home") c = '0';
   if (key == "End") c = '$';
-  if (mode_ == Mode::VisualBlock && c && View(U"hl0^$wbe%gfFtT").find(c) != View::npos) {
+  if (mode_ == Mode::VisualBlock && c && View(U"hl0^$wbe%gGfFtT").find(c) != View::npos) {
     column_.reset();
     block_to_end_ = c == '$';
   }
@@ -369,7 +369,15 @@ void Editor::NormalKey(const std::string& key) {
     case 't':
     case 'T': waiting_ = c; return;
     case 'h': Move(pos_ > Start(pos_) ? pos_ - 1 : pos_); return;
-    case 'l': Move(std::min(pos_ + 1, End(pos_))); return;
+    case 'l': {
+      // A block can widen one cell past a short row without taking its newline.
+      auto to = std::min(pos_ + 1, End(pos_));
+      if (mode_ == Mode::VisualBlock)
+        pos_ = to;
+      else
+        Move(to);
+      return;
+    }
     case 'j':
     case 'k': Move(Vertical(c == 'k'), false, true); return;
     case '0': Move(Start(pos_)); return;

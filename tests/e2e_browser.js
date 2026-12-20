@@ -712,6 +712,17 @@ const PORT = process.env.E2E_PORT || 8971;
   check("矩形删除仅移除一个 Tab 显示列", await value() === "acd\n   Z\n134", await value());
   await page.keyboard.press("u");
   check("撤销恢复真实 Tab", await value() === "abcd\n\tZ\n1234");
+  await page.keyboard.type("gg0");
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("llljjr");
+  await page.keyboard.press("Shift+Digit3");
+  check("块替换按显示列填满整个 Tab", await value() === "####\n####Z\n####", await value());
+
+  await setDoc("abcd\n1\nxyz", 0);
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("jl");
+  check("块选可在短行末尾多选一列，不包含换行", (await block()).join("|") === "ab|1");
+  await page.keyboard.press("Escape");
 
   await setDoc("abc\n123\nXYZ", 1);
   await page.keyboard.press("Control+v");

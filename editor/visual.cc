@@ -178,9 +178,20 @@ void Editor::ReplaceVisual(char32_t c) {
   auto ranges = SelectionRanges();
   if (mode_ == Mode::VisualBlock) ExpandEdges(ranges, 'r');
   for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
-    Text value = text_.substr(it->start, it->end - it->start);
-    for (auto& ch : value)
-      if (ch != '\n') ch = c;
+    auto row = View(text_).substr(it->start, it->end - it->start);
+    Text value;
+    if (mode_ == Mode::VisualBlock) {
+      // Fill the selected cells, including whole tabs and wide characters.
+      // A wide replacement may leave one cell at the right edge.
+      const size_t col = Column(it->start), cells = Cells(row, col);
+      const size_t width = std::max<size_t>(1, Width(c, col));
+      value.assign(cells / width, c);
+      value.append(cells % width, ' ');
+    } else {
+      value = row;
+      for (auto& ch : value)
+        if (ch != '\n') ch = c;
+    }
     Replace(*it, value);
   }
   pos_ = Clamp(ranges.front().start);

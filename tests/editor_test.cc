@@ -377,6 +377,41 @@ TEST(editor, block_operations_and_register) {
   ASSERT(f.e.mode() == Mode::Normal);
 }
 
+TEST(editor, block_replace_preserves_display_columns) {
+  const Text doc = U"abcd!\n\tZ\n中文x\nA\tB";
+  Fixture f(doc);
+  f.Key("Ctrl+V");
+  f.Type(U"llljjjr#");
+  ASSERT_EQ(f.e.text(), U"####!\n####Z\n####x\n####B");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), doc);
+  f.Type(U"gg");
+  f.Key("Ctrl+V");
+  f.Type(U"lljr中");
+  ASSERT_EQ(f.e.text(), U"中中!\n中中Z\n中文x\nA\tB");
+  f.Type(U"ugg");
+  f.Key("Ctrl+V");
+  f.Type(U"llr中");
+  ASSERT_EQ(f.e.text(), U"中 d!\n\tZ\n中文x\nA\tB");
+  f.Type(U"uggjjvlr!");
+  ASSERT_EQ(f.e.text(), U"abcd!\n\tZ\n!!x\nA\tB");  // characterwise r
+}
+
+TEST(editor, block_right_endpoint_can_reach_a_short_rows_end) {
+  Fixture f(U"abcd\n1\nxyz");
+  f.Key("Ctrl+V");
+  f.Type(U"jl");
+  auto rows = f.e.SelectionRanges();
+  ASSERT_EQ(rows[0].end, 2u);
+  ASSERT_EQ(rows[1].end, 6u);
+  f.Type(U"cnihao \033");
+  ASSERT_EQ(f.e.text(), U"你好cd\n你好\nxyz");
+  f.Type(U"uggll");
+  f.Key("Ctrl+V");
+  f.Type(U"jGd");  // G targets the first nonblank, not j's remembered column
+  ASSERT_EQ(f.e.text(), U"d\n\n");
+}
+
 TEST(editor, block_insert_change_undo_and_ime) {
   Fixture f(U"abc\n123\n甲乙");
   f.Key("Ctrl+V");

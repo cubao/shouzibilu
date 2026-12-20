@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.read_text() == "你好bc\n你好23\n你好YZ\n", path.read_bytes()
 
     path.write_bytes(b"abcd\n\tZ\n1234\n")
-    edit([path], b"l\x16jjduggl\x16jjd:wq\r", ["VISUAL BLOCK"])
+    edit([path], b"\x16llljjr#uggl\x16jjd:wq\r", ["VISUAL BLOCK", "####Z"])
     assert path.read_bytes() == b"acd\n   Z\n134\n"
 
     # Absolute popup coordinates, first below the caret, then above the last line.
@@ -133,6 +133,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert recipe.read_bytes() == b"test:\n\techo hi\n"
     edit(["--english", recipe], b"Go12\tX\x1b:wq\r")
     assert recipe.read_bytes() == b"test:\n\techo hi\n12  X\n"
+
+    recipe.write_bytes(b"test:\n@echo first\n@echo second\n")
+    edit([recipe], b":set noet nu!\rj\x16jI\t\x1bggO" + ctrl + b"# " + ctrl + b"nihao \x1b:wq\r")
+    assert recipe.read_bytes() == "# 你好\ntest:\n\t@echo first\n\t@echo second\n".encode()
 
     # Bracketed paste bypasses pinyin; punctuation in a visual search is literal.
     path.write_bytes("文.*文.*\r\n末行\r\n".encode())
