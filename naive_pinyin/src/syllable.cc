@@ -4,7 +4,7 @@
 
 namespace naive_pinyin {
 
-// 与 tools/build_dict.py 的 SYLLABLES 保持一致。
+// Full and double pinyin use this same syllable inventory.
 static const char* kSyllables[] = {
     "a",   "ai",  "an",   "ang",  "ao",
     "ba",  "bai", "ban",  "bang", "bao",  "bei", "ben", "beng", "bi",
@@ -68,7 +68,7 @@ static const char* kSyllables[] = {
     "biang", "cei", "fiao", "lo",
 };
 
-static const std::unordered_set<std::string>& SyllableSet() {
+const std::unordered_set<std::string>& SyllableSet() {
   static const std::unordered_set<std::string> s(
       std::begin(kSyllables), std::end(kSyllables));
   return s;

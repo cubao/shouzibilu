@@ -3,252 +3,385 @@
 > 家贫，无从致书以观，每假借于藏书之家，手自笔录，计日以还。
 > —— 明·宋濂《送东阳马生序》
 
-AI 时代，留一个独立的中文输入环境，手写一点文字。
+**szvim** 是一个内置中文输入法的精简模态编辑器。按 `i` 写中文，单按 Control 或 Shift 切换英文，
+按 Esc 回到 Normal，直接用 `hjkl`、`diw`、`f`、`r` 等命令。
+即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
-## 这是什么
+终端、Python 和网页共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
+词典、九种双拼方案、键盘布局和紧凑语言模型都随项目提供，可离线使用。
 
-从 [librime](https://github.com/rime/librime) 提取最核心的「字母串 → 汉字候选」能力，
-用 C++17 + STL 重写的精简库 `naive_pinyin`，编译到 WebAssembly，
-在浏览器网页内提供一个完全自定义的中文输入法。
+## 编译独立编辑器
 
-- **全拼 + 双拼**（默认自然码，映射表走 JSON 配置，任意方案可配）
-- **整句输入（候选引擎 v2）**：最少段音节切分 + 词格 beam 解码 +
-  bigram/trigram 语言模型（增量 ln P(next|prev)/P(next)），N-best 整句 +
-  词典精确行优先编排 + 备选切分递补（移植自 msime，见「数据来源与许可」；
-  无语言模型时自动退回 unigram DP，行为同 v1）
-- **模糊音**：可配置的模糊音对（zh/z、n/l、in/ing……）
-- **自定义词表**：JSON 配置追加用户词条
-- **动态词**：`,check` → ✅、`,date` → 今天日期，`,` 开头的纯映射（`eval:` 可执行 JS）
-- **组词光标**：方向键按音节边界（DAG 全边界）移动，逐段构词即学会新词
-- **精简 vim**：Normal/Insert/Search 三模式，operator × motion / text-object（可关）
-- **键盘布局无关**：物理键（e.code）+ 布局表（qwerty / dvorak / dvorak4tzx，JSON 可覆盖）
-- **触屏虚拟键盘**：底部上拉展开，六排仿真实键盘布局（含 ANSI 错行），
-  键面随布局表渲染，按键与物理键盘同一管线；数字/符号顶部两排直按，
-  双拼时字母键标注自然码韵母（浅绿小字）；sticky 修饰键、中/EN 专用键、
-  长按 ←/→ = Home/End、👆 长按放大镜拖光标；打开时屏蔽系统键盘
-- **词库**：[msime](https://github.com/metasequoiaime/msime) 官方词典
-  `msime-pinyin.db`（~95 万组词条，与词格评分公式逐字一致，
-  `tools/build_dict_msime.py` 转换为紧凑文本格式入库）
-- **语言模型**：[msime](https://github.com/metasequoiaime/msime) 以中文维基百科
-  语料统计的 bigram/trigram 增量表；仓库内置按 |增量|≥1.0 裁出的紧凑档
-  （`data/naive_pinyin.bigram.bin`，~6.4MB），`make lm-download` 可取全量档
-
-**明确不做**：简拼、编辑距离纠错、繁简切换、Lua、云词库。
-（标点三种风格、Shift 中英切换 + 大写直通、动态调频、自造词学习均已实现。）
-
-## 目录结构
-
-```
-index.html             浏览器 demo（仓库根，GitHub Pages 直接部署）
-ime-editor.js          IME 编辑器（键盘接管 / 候选弹窗 / 动态词 / vim / 程序注入接缝）
-virtual-keyboard.js    触屏虚拟键盘（键面随布局表渲染，经 ime.sendKey 注入）
-naive_pinyin/          C++17 库本体
-  include/naive_pinyin/  对外头文件（C++ API + C API）
-  src/                   实现（matcher 词典 DP；lattice 词格 beam 解码；
-                          ngram MSNG 语言模型表）
-third_party/nlohmann/  json.hpp（header-only，拷自 nlohmann/json）
-tools/                 Python 离线工具（词典转换等，不进 wasm 依赖链）
-tests/                 native 单元测试（自带轻量框架，无 gtest）
-macos/                 macOS 输入法（InputMethodKit，复用同一核心，见 macos/README.md）
-wasm/                  wasm 产物（已入库供 Pages 部署）与 JS glue、node 冒烟测试
-data/                  词典与语言模型（naive_pinyin.dict.txt 由 msime-pinyin.db
-                        转换生成、naive_pinyin.bigram.bin 紧凑 bigram 档，均已入库；
-                        全量 db/bigram 源文件 gitignore，make msime-dict-download / lm-download 取）
-```
-
-## npm 包（@cubao/naive-pinyin）
-
-`npm/` 目录即 npm 包：薄 JS 封装（隐藏 ccall 样板）+ wasm + 自然码码表 +
-精简词库 + `ime-editor.js`（浏览器 IME 编辑器，Node 下可 require 不碰 DOM）
-+ `virtual-keyboard.js`（可选的触屏虚拟键盘伴侣），开箱即用。静态文件（package.json / index.js / index.d.ts /
-README.md）在库中，构建产物由 `make npm` 拷入（gitignore）。
-
-```js
-const { createEngine, ziranma, imeEditor } = require("@cubao/naive-pinyin");
-const engine = await createEngine({ shuangpin: ziranma.shuangpin });
-engine.query("nihkuijx").candidates[0].text;   // => 你好世界
-engine.segment("wodedkdp").boundaries;          // => [0,2,4,6,8] 组词光标站位
-```
-
-发布流程（需 npm 账号且属于 @cubao org）：
+在 macOS 或 Linux 上，安装 C++17 编译器和 Make 后，在仓库根目录运行
 
 ```sh
-make npm          # 组装
-make npm-publish  # pack dry-run 后发布到官方 registry（scoped 包显式 public）
+make -j4 vim
+./build/native/szvim note.txt
 ```
 
-## macOS 输入法
-
-`macos/` 是一个基于 InputMethodKit 的原生 macOS 输入法（参考
-[鼠须管](https://github.com/rime/squirrel) 组织，复用同一 naive_pinyin
-核心，候选窗用系统自带 IMKCandidates 保持最小实现）：
+可以把 `build/native/szvim` 单独复制到 PATH 里的任意目录。它约 32 MiB，含词典和模型，
+运行时无需 Vim、Python、Node、SQLite 或仓库目录。也可用 CMake 构建。
 
 ```sh
-make macos          # 构建 build/macos/Shouzibilu.app
-make macos-install  # 装入 ~/Library/Input Methods 并注册 + 启用
+cmake -S . -B build/cmake
+cmake --build build/cmake --parallel
+./build/cmake/szvim --ziranma note.txt
 ```
 
-装好后在系统设置的输入法列表选中「手自笔录」。配置（双拼/模糊音）与用户
-词表格式同 npm 包，见 [macos/README.md](macos/README.md)。
+### 第一次使用
 
-## 部署（GitHub Pages）
+1. 把系统输入源切到英文，打开一个新文件。启动时处于 Normal。
+2. 按 `i`，输入 `nihao`，按空格。再输入一次 `nihao` 和空格，正文里会有「你好你好」。
+3. 按 Esc，依次按 `0vl*`。`0` 到行首，`vl` 选中「你好」，`*` 跳到下一处。用 `n` 和 `N` 来回查找。
+4. 按 `A` 到行尾插入，单按 Control 切到英文，写几个字母。按 Esc，输入 `:wq` 并回车保存退出。
 
-wasm 产物与词典已入库，`index.html` 在仓库根。仓库设置 → Pages →
-Deploy from a branch → 选 `dev` 分支 / (root) 即可，访问
-`https://district10.github.io/shouzibilu/`。
-本地预览与线上同构：`make demo` 后打开 http://localhost:8000/。
+**切换中英文**　在 Insert 或 Search 中单独按下再放开 Control 或 Shift。网页和终端也都支持
+`F2`。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
 
-## 常用命令
+- 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
+- 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
+  [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
+  用于排除组合键。它不获取其他按键的内容。失焦时暂停，SSH、tmux 和 screen 中不走这条路径。
+- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。系统输入法截获的文字按键仍须先切到英文输入源。
+
+| 命令或选项 | 作用 |
+|---|---|
+| `szvim [file]` | 新建或打开一个 UTF-8 文本文件，默认中文全拼 |
+| `--shuangpin 方案` | 选择双拼。`--ziranma` 是自然码的快捷选项，`--full` 切回全拼 |
+| `--keyboard-layout 布局或路径` | 默认 `qwerty`，也可写 `--layout` 或 `--keyboardlayout` |
+| `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |
+| `--english` | 第一次进入 Insert 时使用英文 |
+| `--no-lm` | 跳过 bigram，使用 unigram 分段解码 |
+| `:w` / `:w 新路径` | 保存 / 另存并切换到新路径，拒绝覆盖另一个已有文件 |
+| `:q` / `:q!` | 退出 / 丢弃修改退出 |
+| `:wq` / `:x` | 保存后退出 |
+
+终端用临时文件写完再替换，保留已有文件的 LF 或 CRLF 风格和末尾换行习惯。
+若磁盘内容已改变，会要求另存。混合 LF/CRLF、非 UTF-8 和二进制文件不支持。
+终端只在当前会话中学习选词。使用支持 bracketed paste 的终端粘贴时，文字直接插入。
+
+### 选择双拼和键盘布局
+
+运行 `szvim --help` 可列出全部方案和参数。双拼和布局各自按 **命令行参数 → 环境变量 → 默认值** 取值。
+终端默认全拼和 QWERTY。比如想平时用自然码和修改版 Dvorak，偶尔切换小鹤或全拼，可以这样启动。
 
 ```sh
-make test     # 构建并运行 native 单元测试（日常开发主用）
-make native   # 只构建
-make cli      # 命令行查询工具（native 调试）
-make msime-dict-download  # 下载 msime 官方词典 db（~74MB, sha256 校验, 不入库）
-make dict     # 由 db 转换生成词典 data/naive_pinyin.dict.txt
-make lm-download  # 下载 msime 全量 bigram/trigram 表到 data/（不入库）
-make lm       # 由全量表生成紧凑档 data/naive_pinyin.bigram.bin
-make ziranma  # 生成自然码双拼默认配置 wasm/ziranma.json
-make wasm     # 编译 WebAssembly（先 source ../emsdk/emsdk_env.sh）
-make smoke    # node 冒烟测试 wasm 产物
-make e2e      # 浏览器端到端冒烟（需 playwright + Chromium，缺依赖自动 SKIP）
-make demo     # 起本地服务，打开 http://localhost:8000/
-make regression  # 排序质量回归（无 LM 21 条 + LM 整句 10 条; --lm 见 tools/regression.py）
-make npm      # 组装 npm 包到 npm/（@cubao/naive-pinyin）
-make npm-test # 组装并自测 npm 包封装
-make macos    # 构建 macOS 输入法 build/macos/Shouzibilu.app
-make macos-install  # 安装并注册 macOS 输入法
-make clean
+export SHOUZIBILU_SHUANGPIN=ziranma
+export SHOUZIBILU_KEYBOARDLAYOUT=dvorak-mod
+szvim note.txt
+szvim --shuangpin xiaohe note.txt
+szvim --full --layout qwerty Makefile
 ```
 
-## 依赖
-
-| 依赖 | 位置 | 用途 |
+| `--shuangpin` | 方案 | 输入「你好世界」 |
 |---|---|---|
-| C++17 编译器 | 系统 | native 构建与测试 |
-| python3 | 系统 | 离线词典工具 |
-| emsdk | `../emsdk` | wasm 构建 |
-| librime | `../librime` | 算法蓝本（不链接） |
-| nlohmann/json | `../json` | 已拷入 `third_party/` |
-| msime-pinyin.db | msime-dictionary releases | 词表源（`make msime-dict-download`） |
+| `full` | 全拼 | `nihaoshijie` |
+| `ziranma` | 自然码 | `nihkuijx` |
+| `xiaohe` | 小鹤 | `nihcuijp` |
+| `microsoft` | 微软 | `nihkuijx` |
+| `sogou` | 搜狗 | `nihkuijx` |
+| `smartabc` | 智能 ABC | `nihkvijx` |
+| `jiajia` | 拼音加加 | `nihdiijm` |
+| `ziguang` | 紫光 | `nihqiijd` |
+| `guobiao` | 国标 | `nihcuijt` |
+| `shoudao` | 首道 | `nihdeijr` |
 
-## wasm 接口（C API + JSON 字符串）
+微软、搜狗、紫光用 `;` 输入韵母 `ing`，例如微软双拼 `bzj;` 是「北京」。
+只有当前音节能和 `;` 拼成有效编码时才把它当韵母，其他位置仍可输入分号。
 
-```c
-void*      np_create(const char* config_json);      // 创建引擎
-int        np_load_dict(void* ctx, const char* buf, int len);
-int        np_load_lm(void* ctx, const char* buf, int len);      // bigram 表（可选）
-int        np_load_trigram(void* ctx, const char* buf, int len); // trigram 表（可选）
-const char* np_query(void* ctx, const char* input); // 返回 JSON 候选串
-void       np_destroy(void* ctx);
+键盘布局可选 `qwerty`、`dvorak`、`dvorak-mod`（原 `dvorak4tzx`）和 `colemak`（也接受 `colmak`）。
+终端按收到的美式 QWERTY 字符重映射，影响普通命令、输入、搜索和 `:wq` 等命令行操作。
+**如果系统已在用所需布局，终端保留 `qwerty` 即可**，避免二次转换。
+网页的「物理键」使用 `e.code` 读取物理位置，「字母」使用系统产生的 `e.key`。
+
+```sh
+szvim --export-layout dvorak-mod my-keys.json
+# 编辑 my-keys.json 后，按路径加载
+szvim --layout ./my-keys.json note.txt
+export SHOUZIBILU_KEYBOARDLAYOUT="$PWD/my-keys.json"
 ```
 
-配置示例：
+四种内置布局都能导出。直接指定输出文件会拒绝覆盖已有文件。网页的布局菜单也能导入、导出这份 JSON。
+键名是物理键位，每对字符依次为普通键和 Shift 键。只写一部分键时，其余沿用 QWERTY。
+例如下面的文件交换 `Q` 和 `I`，按物理 `Q` 就会进入 Insert。空格键的两个字符须相同。
 
 ```json
-{
-  "shuangpin": {"map": {"ni": "ni", "hk": "hao", "...": "..."}},
-  "fuzzy": [["z", "zh"], ["c", "ch"], ["s", "sh"], ["n", "l"], ["in", "ing"]],
-  "max_candidates": 10,
-  "user_words": [{"pinyin": "na yi ge", "word": "那一个", "freq": 100}]
-}
+{"KeyQ": ["i", "I"], "KeyI": ["q", "Q"]}
 ```
 
-`shuangpin` 缺省即为全拼模式。自然码映射表由 `tools/gen_ziranma.py` 生成。
+## 按键速查
 
-## 快速体验
+### Normal 与 Visual
+
+| 操作 | 按键 |
+|---|---|
+| 进入插入模式 | `i a I A o O` |
+| 移动 | `h j k l`、方向键、`0 ^ $`、`gg G`、`w b e`（每个汉字一词） |
+| 行内查找和配对 | `f F t T` 后接字符，`%` 跳到配对括号或引号 |
+| 操作符 | `d c y > <` 加移动或文本对象，`dd cc yy >> <<` 操作整行 |
+| 文本对象 | `iw aw`、引号、括号，含中文弯引号、（）【】《》「」。例如 `ci"`、`da(` |
+| 删除、粘贴、撤销 | `x p P u`，一次插入含组词作为一组撤销 |
+| 重复修改 | `.` 在新位置重复上次修改，包括 `ciw` 到 Esc 之间已上屏的内容 |
+| 合并和替换 | `J` 补空格合并下一行，`gJ` 直接合并，`r` 加字符替换，`r` 加回车拆行 |
+| 选择 | `v` 按字符、`V` 按整行、`Ctrl+V` 按矩形块。`o` 交换两端，重复当前选择键或按 Esc 退出 |
+| 重选 | `gv` 恢复上次选区及其模式。在 Visual 中按 `gv` 交换当前和上次选区 |
+| 选区操作 | `d x` 删除、`c` 修改、`y` 复制、`p P` 粘贴、`r` 替换、`> <` 缩进。块选还可用 `I A` 批量插入 |
+| 选区搜索 | Visual 下 `*` 按原文搜索，含中文、跨行和 `.*` 等字面字符。自动回绕，`n N` 继续 |
+| 输入搜索 | `/` 向前、`?` 反向，支持拼音选词和英文直输。实时跳转、高亮，回车接受，Esc 取消 |
+| 取消 | Esc、`Ctrl+[`、`Ctrl+C` 等效。Normal 下清除高亮，仍可用 `n N` 找回 |
+
+**重复**　在 `one longer last` 的第一个词上按 `ciw`，用拼音输入「你好」，按 Esc。再按 `w.w.`，
+结果是 `你好 你好 你好`。每次 `.` 都重新找当前位置的词，复用已上屏的文字，不再选词或调频。每次可用 `u` 单独撤销。
+
+**行选**　`Vjd` 删除当前行及下一行。`Vky` 复制当前行及上一行，再用 `p` 粘到当前行下方。
+`Vjj>` 缩进三行，`gv` 重新选中这三行，再按 `>` 或 `<` 调整。连按 `Vjj>>gv` 也可以重选。
+
+**块选**　`Ctrl+V` 后用 `hjkl` 框选，`I` 在各行左边插入，`A` 在右边追加。也可用 `$A`
+追加到各行末尾。先在第一行输入中文或英文，上屏后按 Esc 应用到其余行，`u` 一次撤销整次修改。
+块选按显示列计算，汉字按完整字符处理。选区边界落在 Tab 内时，编辑会把接触到的 Tab 拆成空格，
+保留选区以外的列。块选后按 `r#`，每个选中的显示列填一个 `#`，包括 Tab 占用的列。
+网页插入模式保留 `Ctrl+V` 的粘贴行为。
+
+范围刻意保持精简，支持单缓冲区和字面搜索。没有宏、计数、正则、
+语法高亮或 Tree-sitter。核心按 Unicode 码点移动，扩展汉字和单码点 emoji 不会被拆成两个代理单元。
+组合音标、ZWJ 表情等多码点字形可能需要多次移动。
+
+### 行号与缩进
+
+Normal 下输入命令后按回车。网页也可以点工具栏的「行号」和「展开 Tab」。
+网页记住这两个开关，终端设置只影响当前会话。终端状态栏 `行:列` 的行号右对齐、列号左对齐，分别至少占三格。
+
+| 命令 | 效果 |
+|---|---|
+| `:set nu!` 或 `:set number!` | 切换行号，默认开启。`:set nu` 开，`:set nonu` 关 |
+| `:set noet` 或 `:set noexpandtab` | Tab 和缩进写入制表符，适合 Makefile 的命令行 |
+| `:set et` 或 `:set expandtab` | 恢复默认，Tab 用空格补到下一个 4 列制表位 |
+| `:set et!` | 切换是否展开 Tab |
+| `:set` | 显示当前设置。`tabstop` 和 `shiftwidth` 固定为 4 |
+
+修改开关只影响接下来的按键，不改写文件中已有的 Tab 或空格。
+
+### Insert 与 Search
+
+- 小写字母输入拼音，`'` 分隔音节。空格选首项，`1–9` 选当前页候选。回车将拼音原样写入。
+- 预编辑时 `← → Home End` 在音节边界间移动，只查光标前的前缀。选完前缀可以接着选余下的字。
+  Insert 会学习选词和分段组成的新词，搜索不会改变词频。
+- 有候选时，`,` 或 `[` 上一页，`.` 或 `]` 下一页，PageUp / PageDown 也可用。到首页或末页后停住。
+  其余标点先提交首选。Shift 加字母提交首选并写入大写字母。
+- 单按 Control、Shift 或 `F2` 切换中英文。Esc 先清掉未提交的拼音，再按一次回到 Normal。
+- Insert 中在文首或空白后输入 `,check` 再按空格可写入 ✅。普通逗号后跟空格不会打开动态词。
+
+## Python 和 pip
+
+在虚拟环境中安装本地源码。构建时用 scikit-build-core 和 nanobind，Python 3.9 及以上。
 
 ```sh
-make dict cli
-./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
-# 或不带查询词进入 REPL：
-./build/native/cli data/naive_pinyin.dict.txt '{"fuzzy":[["z","zh"],["in","ing"]]}'
+python3 -m pip install .
+python3 -m shouzibilu                              # 查看入口说明
+python3 -m shouzibilu.szvim --help                 # 查看全部编辑器参数
+python3 -m shouzibilu.szvim --shuangpin xiaohe note.txt
+szvim note.txt                                     # 与 .szvim 相同
+python3 -m shouzibilu.install --print-path         # 仅显示包内二进制的位置
+python3 -m shouzibilu.install                      # 复制到 ~/.local/bin/szvim
+python3 -m shouzibilu.install --dir ./bin          # 或指定目录
 ```
 
-浏览器 demo（`make demo` 后打开 http://localhost:8000/）。编辑器是 textarea，
-键盘全部接管（vim 默认开，启动在 Normal；`i` 进入插入模式才激活输入法）。
+wheel 编译并携带完整的 `szvim` 和 Python 扩展。pip 安装后即可使用 `szvim`。
+若要在虚拟环境之外使用，可运行 `shouzibilu.install` 复制单文件程序。它不会修改 PATH，已有同名文件时需显式加 `--force`。
+旧用法 `python3 -m shouzibilu --ziranma note.txt` 仍可启动编辑器。
 
-**插入模式**：
+包也提供无界面的编辑器，适合脚本与按键回放。
 
-| 键 | 行为 |
+```python
+from shouzibilu import Editor
+
+e = Editor()
+for key in "inihao nihao ":
+    e.key(key)
+e.key("Escape")
+for key in "0vl*":
+    e.key(key)
+assert (e.text, e.highlight, e.cursor) == ("你好你好", "你好", 2)
+saved = e.dump_user()
+```
+
+`Editor(text="", *, shuangpin=None, ziranma=False, lm=True, config=None)` 接受初始正文与引擎配置。
+例如 `Editor(shuangpin="xiaohe")`。`ziranma=True` 保留兼容。脚本直接传入逻辑按键，没有物理键重映射。
+`key` 一次接收一个字符或命名按键（如 `"Control"`、`"Ctrl+V"`、`"ArrowLeft"`），`paste` 直接写入字符串。
+`selection` 为左闭右开的码点区间。块选时它折叠在光标处，`ranges` 给出每行的选区。
+`line_numbers` 与 `expand_tab` 返回当前开关，`command` 和 `message` 是正在输入的命令与反馈。
+`query`、`segment` 分别给出候选与音节边界。`candidates` 是当前页，`page` 从 0 开始，`pages` 是总页数。
+下次创建时传入 `config={"user_freq": saved}` 可恢复学习记录。
+
+## 网页和 npm
+
+直接体验可运行 `make demo`，在浏览器打开 [localhost:8000](http://localhost:8000/)。
+网页默认自然码双拼，`nihk` 加空格输入「你好」。全拼、模糊音、标点和候选翻页键可以切换。
+布局默认 QWERTY，支持上面列出的全部布局和自定义 JSON。虚拟键盘按当前双拼方案显示声母和韵母提示。
+页面底部可展开触屏虚拟键盘。正文、学习数据、设置和动态词草稿保存在当前站点的 localStorage。
+
+在自己的应用中，使用 `@cubao/naive-pinyin/browser` 入口。先运行 `make npm`，
+再在应用项目中 `npm install /path/to/shouzibilu/npm`，或安装本地打好的 tgz。
+
+```js
+import { attachVim } from "@cubao/naive-pinyin/browser";
+
+const vim = await attachVim("#editor");  // <textarea id="editor"></textarea>
+vim.focus();
+// 卸载组件时调用 vim.destroy()
+```
+
+也可传入容器 DOM 节点，读取 `vim.textarea.value` 获取正文。默认全拼，双拼可用 `{ shuangpin: "xiaohe", layout: "dvorak-mod" }`。旧选项 `{ ziranma: true }` 仍可用。
+打包工具若不处理 `new URL(..., import.meta.url)`，需复制静态资源并设置 `assetsBase`。
+原有 Node `createEngine`、`imeEditor.attach` 与虚拟键盘继续可用。
+完整示例、静态文件清单和生命周期见 [npm/README.md](npm/README.md)。
+
+## 代码与构建
+
+| 路径 | 分工 |
 |---|---|
-| 字母 / `'` | 组成编码（`'` 为音节分隔；`,` 先上屏字面逗号，紧跟小写字母且逗号前是空白/换行/文首才转动态词） |
-| 空格 / 数字 1-9 | 选字（无候选时字母原样上屏） |
-| `←` `→` / `Home` `End` | 组词光标按音节边界移动（候选只查光标前前缀） |
-| 翻页键（可配，默认 `,` `.`） | 候选翻页（拼音缓冲内；空缓冲 `,` 是动态词） |
-| 标点键 | 首选上屏并出标点 |
-| Shift 单击 | 中/英文切换；Shift+字母 = 首选上屏 + 写大写字母 |
-| Backspace | 删光标前一字母；Enter 原样上屏；Esc 清缓冲（再按回 Normal） |
+| `editor/` | 模式、移动与文本对象、选区和搜索、撤销、组词和选词。`bridge.cc` 负责 DOM 的 UTF-16 偏移转换 |
+| `naive_pinyin/` | C++17 拼音引擎，含词典、全拼与双拼、模糊音、词格、语言模型和调频 |
+| `terminal/` | POSIX 终端、按键协议、屏幕、文件保存和嵌入资源 |
+| `python/` | Python API、扩展模块和命令行入口 |
+| `ime-editor.js`、`virtual-keyboard.js` | 浏览器按键、候选窗、光标与选区、行号、触屏键盘 |
+| `index.html`、`wasm/`、`data/` | GitHub Pages 从仓库根目录直接部署，含编译产物和紧凑数据 |
+| `macos/` | 基于 InputMethodKit 的系统输入法，复用拼音引擎，见 [安装说明](macos/README.md) |
+| `third_party/nlohmann/` | 已入库的 JSON 头文件 |
+| `tests/`、`tools/` | 原生、伪终端、浏览器与包测试，离线数据转换和质量评测 |
 
-**动态词**（纯映射不学习，中/英模式都生效）：`,` 先上屏字面逗号，
-**紧跟**小写字母才删掉逗号进选择菜单——且仅当逗号前是空格/tab/换行
-（或文首）才武装，中文「，」后接拼音、英文 `hello,world` 都不会误触发
-（`,check` → ✅、`,date` → 日期、`eval:` 值执行 JS）；
-跟任何其他键（空格/数字/标点/方向键）都无事发生——正常打 `hello, world` 全程无感。
-模式内空格/回车 = 精确 > 首选 > 字面逗号。
-页面底部「动态词映射」可编辑整表（保存时 eval 条目需确认）。
+原生与 Python 直接使用 C++ 类型。WebAssembly 导出 `np_editor_create/step/destroy`，
+每个视图只维护一个编辑会话。单次事件借用当前输入引擎，切换方案时保留正文、寄存器与撤销历史。
+原有 `np_query` 仍返回 `text/consumed/score/segments`。
+C 接口和生命周期见 [c_api.h](naive_pinyin/include/naive_pinyin/c_api.h)。
 
-**普通模式**（精简 vim）：`h j k l` `0 ^ $` `w b e`（每汉字一词）`gg G` `%`
-`f F t T` `/ ?`+`n N`；operator `d c y >`（`dd cc yy >> <<`），text object
-`iw aw`、引号（含中文弯引号）、括号（含（）【】《》「」）；`x p P u`；
-`J` 合并下一行（补空格）/ `gJ`（不补空格）；
-`r<char>` 替换单字符（`r<Enter>` 拆行）；`i a A I o O` 进插入。
-Normal 模式显示 block 块光标（`mix-blend-mode: difference` 反色块，
-字符仍由 textarea 渲染，字号字高不变）。
-搜索遵循当前中/英状态：中文态可打拼音出候选选词，英文态字面输入；
-incsearch 实时跳转 + 全文高亮（当前命中橙色），接受后高亮保留（`n`/`N` 导航），
-Normal 下 Esc 清除高亮；搜索中 Esc 取消并还原光标。Esc 别名：`Ctrl+[`、`Ctrl+C`。
-明确不做：`.`、Visual、宏、正则、计数。
+```sh
+make test                 # 原生单元测试
+make vim-test             # 真实进程和伪终端，含读写、修饰键、块选、浮窗定位和退出恢复
+make vim-dist             # 把单文件程序及许可打包到 dist/
+make regression           # 同时跑无 LM 和有 LM 的排序回归
+make cli
+./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
 
-**触屏虚拟键盘**：页面底部手柄上拉展开，六排仿真实键盘布局
-（数字/符号顶部两排直按、ANSI 错行、q 对齐 1），键面随布局表渲染，
-按键与物理键盘同一管线；双拼时字母键标注自然码韵母（浅绿小字）。
-Shift/Ctrl sticky 单发，中/EN 专用键，长按 ←/→ = Home/End，
-👆 长按 = 放大镜拖动光标。展开进入专注模式（页面只留编辑区，
-编辑器底边贴住键盘），触屏下 textarea 置 readonly 屏蔽系统键盘。
-桌面端也可在设置里强制开启（鼠标点字）。
+make layouts              # 修改 ime-editor.js 布局后，同步终端用的键位表
+make ziranma              # 从 C++ 双拼定义更新兼容用自然码 JSON
+make wasm smoke           # 需 em++，构建并用 Node 验证
+make npm-test             # 组装 npm/ 并验证引擎和编辑会话
+make npm-pack             # 自测通过后在 dist/ 生成 .tgz
+make e2e                  # Playwright + Chromium，缺依赖时会跳过
+E2E_BROWSER=webkit make e2e   # 同一组测试也能用 firefox 或 webkit
+make pip-test             # uv 构建 sdist、wheel，并在隔离环境安装测试
+make macos                # 只构建 macOS 系统输入法
+```
 
-**界面与持久化**：编辑器撑满窗口中部（flex 布局），带绝对行号 gutter
-（折行对齐、滚动同步）；键盘驱动的光标移动自动最小滚动保持可见（scrolloff=0）。
-编辑器用等宽字体（Maple Mono NF CN web font，离线时退化为本地合成的
-Menlo+PingFang 等宽）；编辑器内容与动态词映射草稿每 10s 写入
-localStorage（页面隐藏时冲刷），刷新不丢。
+macOS 的 Makefile 默认用 `xcrun` 选择 SDK。若用其他构建工具遇到链接错误，
+可先 `export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)`。
+未安装 emsdk 时，`make demo` 和 `make npm` 可直接使用仓库内的 WASM。
 
-**已知边界**：OS 级中文输入法激活时按键会被系统吞掉，网页无法压制——
-请把 OS 输入源切到英文状态使用；physical 模式屏蔽的是键盘布局，不是 OS 输入法。
+## 发布
 
-## 设计原则
+两个包独立发版。GitHub Actions 只在手动选择远端 `dev`、勾选 `publish` 且构建和测试均通过后上传。
+推送分支、打标签、提 PR 都不会发布。请先把工作流和要发布的版本合入 `dev`。
 
-1. 尽量只用 STL；外部依赖一律 header-only 且拷入 `third_party/`
-2. 配置一律 JSON；不要 yaml/toml
-3. C++ 越笨越好：双拼是纯查表，复杂性推到配置侧
-4. 词典只存全拼；双拼、模糊音全部运行时展开
-5. 小步迭代：native 单测验证算法，wasm 只做薄薄一层绑定
+### 首次配置
 
-## 致谢
+在 [GitHub Environments](https://github.com/cubao/shouzibilu/settings/environments)
+为 `pypi` 和 `npm` 分别选择 **Selected branches and tags**，只添加分支 `dev`。
+两个发布任务均通过 OIDC 取得短期凭证，无需在 GitHub 保存包仓库令牌。
 
-- [librime / Rime 输入法](https://github.com/rime/librime) —— 算法蓝本（音节切分、DP 整句匹配）
-- [msime 水杉输入法](https://github.com/metasequoiaime/msime) —— 候选引擎 v2
-  蓝本、词表与语言模型数据（词格 beam 解码、msime-pinyin.db、
-  bigram/trigram 表；GPL-3.0）
-- [中文维基百科](https://dumps.wikimedia.org/zhwiki/) —— n-gram 语料（CC-BY-SA 4.0）
-- [nlohmann/json](https://github.com/nlohmann/json) —— JSON 解析
+| Trusted Publisher 字段 | PyPI | npm |
+|---|---|---|
+| 项目或包 | `shouzibilu` | `@cubao/naive-pinyin` |
+| Owner / Organization | `cubao` | `cubao` |
+| Repository | `shouzibilu` | `shouzibilu` |
+| Workflow 文件名 | `wheels.yml` | `npm.yml` |
+| Environment | `pypi` | `npm` |
+
+- PyPI 首次发布前在 [Trusted Publisher Management](https://pypi.org/manage/account/publishing/)
+  添加 GitHub pending publisher。已有项目在项目的 Publishing 页面配置。
+- 在 [npm 包设置](https://www.npmjs.com/package/@cubao/naive-pinyin/access) 的 Trusted Publisher
+  选择 GitHub Actions，允许 `npm publish`。也可按 [npm 文档](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+  用有写权限且已启用双因素认证的账号执行以下命令。
+
+```sh
+npm trust github @cubao/naive-pinyin --repo=cubao/shouzibilu \
+  --file=npm.yml --env=npm --allow-publish --registry=https://registry.npmjs.org
+```
+
+### 每次发版
+
+先更新对应的版本号，Python 在 `pyproject.toml`，npm 在 `npm/package.json`。
+发布 npm 前确认仓库内的 WASM 已更新。登录 GitHub CLI 后可用以下命令，
+也可在 [Wheels](https://github.com/cubao/shouzibilu/actions/workflows/wheels.yml)
+或 [npm](https://github.com/cubao/shouzibilu/actions/workflows/npm.yml) 页面点 **Run workflow**。
+
+```sh
+make check_releases    # 两个工作流都只构建和测试，产物保留 7 天
+make release_to_pypi   # 只发布 Python 包
+make release_to_npm    # 只发布 npm 包
+```
+
+Wheels 从同一个源码包构建 Linux 和 macOS 的 x86-64、ARM64 wheel，覆盖 CPython 3.9–3.15。
+每个 wheel 都会安装到隔离环境，运行 Python API 和 `szvim` 伪终端测试。PR 每个平台只测 3.12。
+重跑同一次发布可补齐缺失文件，PyPI 已有的文件会跳过。代码变化后须换新版本。
+
+npm 先离线安装并测试实际的 `.tgz`，再上传同一文件。也可以选择本地发版，
+先用 `make npm-dry-run` 演练，用 `npm whoami --registry=https://registry.npmjs.org`
+检查登录状态，必要时运行 `npm login --registry=https://registry.npmjs.org`。
+确认版本后运行 `make npm-publish`。同一个版本只需发布一次。
+
+## 水杉词库与排序
+
+词表与语言模型锁定到水杉官方 [dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。
+日常编译直接使用入库产物。只有更新或复现数据时才需要以下步骤。
+
+```sh
+make msime-dict-download lm-download
+make dict lm
+```
+
+下载文件的 SHA-256 记录在 `tools/msime-dict.sha256` 和 `tools/msime-ngram.sha256`。
+转换后有 760,730 个拼音键、870,281 条词，每键最多 32 条。分数为
+`round(1000 × ln(weight) / 18.4)`，量化到 0–1000。v3 词典分数后的 `!` 标记
+来自上游的拼句排除规则，这些词仍可直接输入。
+
+词格评分参考[水杉引擎 48939e0](https://github.com/metasequoiaime/msime/tree/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/lattice)。
+多字词奖励按额外音节数计算，bigram 只使用正增量，另有句首、句尾语气词和叠词处理。
+内置紧凑 bigram 的筛选条件为绝对增量至少 1.0，共 557,858 项，约 6.4 MiB。
+全量 trigram 可通过 `np_load_trigram` 加载。bigram 未加载或校验失败时自动回到 unigram DP。
+
+### 公开样例复测
+
+两次都使用各版本的紧凑 bigram 和空白用户词频。每个候选须消耗全部输入并与目标文本相同才算命中。
+基线为本仓库 `682af46`，新版本保留水杉新版同音词权重。
+
+| 水杉测试集 | 条数 | 旧版首选 | 新版首选 | 旧版前五 | 新版前五 |
+|---|---:|---:|---:|---:|---:|
+| 全拼词语 quanpin-words-v2 | 23,295 | 80.11% | 77.73% | 98.38% | 98.45% |
+| 语气词 sentences-particles-v1 | 103 | 74.76% | 88.35% | 96.12% | 97.09% |
+| 普通句 sentences-neutral-v1 | 1,105 | 48.87% | 53.94% | 84.98% | 82.90% |
+
+普通句和语气词首选命中率提高，全拼词语首选和普通句前五命中率下降。
+这些是固定样例的结果，个人输入习惯和调频会影响实际排序。
+
+```sh
+# 使用水杉 48939e0 的 resources/eval 目录
+make cli
+python3 tools/eval_msime.py ../msime/resources/eval
+```
 
 ## 数据来源与许可
 
-本项目整体以 **GPL-3.0** 分发（见 `LICENSE`）。候选引擎 v2 的词格解码、
-评分系数与 n-gram 表格式移植自 [msime](https://github.com/metasequoiaime/msime)
-（GPL-3.0，其引擎本身承自 libpinyin/sunpinyin 一脉的公开设计），
-移植落在 `naive_pinyin/src/lattice*.{h,cc}`、`ngram.{h,cc}` 与
-`lattice_options.h`（各文件头注明出处）。
+代码按 **GPL-3.0-only** 分发，见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)。
+词格解码、评分系数与 MSNG 表格式移植自 [msime](https://github.com/metasequoiaime/msime)，
+具体落在 `naive_pinyin/src/lattice*` 和 `ngram.*`。双拼声韵母和零声母编码参考[水杉方案表](https://github.com/metasequoiaime/msime/blob/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/shuangpin/profile.rs)。
+[水杉词典的署名与修改说明](https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md)
+适用于由 `msime-pinyin.db` 转换的词表。
+语言模型由水杉从[中文维基百科贡献者的正文](https://dumps.wikimedia.org/zhwiki/20260901/)统计而得，
+按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供，裁剪方式见上文。
+再分发须保留署名和修改说明。
 
-| 数据 | 来源 | 许可 |
-|---|---|---|
-| `data/naive_pinyin.dict.txt` | msime-pinyin.db（dict-v2.0.7）转换，score=1000·ln(weight)/18.4 与词格评分逐字一致 | 随 msime 分发（上游含 rime-ice 等，逐项见其 NOTICE），本项目按 GPL-3.0 分发 |
-| `data/naive_pinyin.bigram.bin`（紧凑档） | msime 全量 bigram 表按 \|增量\|≥1.0 裁剪（`tools/subset_ngram.py`） | CC-BY-SA 4.0（维基百科语料派生），随本项目按 GPL-3.0 分发 |
-| `msime-pinyin.db`（词典源，不入库） | [msime-dictionary releases](https://github.com/metasequoiaime/msime-dictionary/releases)（`make msime-dict-download`，sha256 见 `tools/msime-dict.sha256`） | 随 msime 分发，本项目按 GPL-3.0 分发 |
-| `msime-bigram.bin` / `msime-trigram.bin`（全量档，不入库） | [msime-dictionary releases](https://github.com/metasequoiaime/msime-dictionary/releases)（`make lm-download`，sha256 见 `tools/msime-ngram.sha256`） | CC-BY-SA 4.0（语料：中文维基百科 20260901 dump，正文另受 GFDL 约束） |
-| `wasm/ziranma.json` | 自然码双拼码表（社区通行方案） | — |
-
-再分发 bigram/trigram 表时须保留对中文维基百科的署名。npm 包
-`@cubao/naive-pinyin` 随本项目同以 GPL-3.0-only 分发。
+感谢 [librime](https://github.com/rime/librime) 提供音节切分与整句匹配的设计参考，
+[nlohmann/json](https://github.com/nlohmann/json) 提供 JSON 解析。
+终端前端参考了 [BusyBox vi](https://github.com/mirror/busybox/blob/master/editors/vi.c)
+的单文件编辑思路，编辑逻辑由本项目独立实现。

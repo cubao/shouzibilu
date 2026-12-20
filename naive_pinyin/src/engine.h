@@ -4,6 +4,7 @@
 #include "config.h"
 #include "dict.h"
 #include "ngram.h"
+#include "matcher.h"
 #include "user_freq.h"
 #include <naive_pinyin/naive_pinyin.h>
 
@@ -16,6 +17,17 @@ class EngineImpl : public Engine {
   bool LoadDict(const char* data, size_t size) override;
   std::string Query(const std::string& input) const override;
   std::string Segment(const std::string& input) const override;
+
+  // 编辑器走类型化接口，C API 只在对外边界做一次 JSON 序列化。
+  struct Preedit {
+    std::vector<int> boundaries;
+    std::vector<int> path;
+  };
+  bool CanTypeSemicolon(const std::string& raw, size_t caret) const;
+  Preedit Split(const std::string& input) const;
+  std::vector<MatchCandidate> Lookup(const std::string& input,
+                                     bool opens_sentence = false) const;
+  void Commit(const MatchCandidate& candidate);
 
   // 加载 n-gram 增量表（MSNG v1 格式，见 ngram.h）。bigram 在位时
   // Query 走词格 beam 解码；失败返回 false 且保持无语言模型行为。
@@ -33,6 +45,8 @@ class EngineImpl : public Engine {
   std::string DumpUser() const { return user_freq_.Dump(); }
 
  private:
+  bool HasSemicolonFinal(char initial) const;
+  bool ValidInput(const std::string& input) const;
   Config config_;
   Dict dict_;
   UserFreq user_freq_;

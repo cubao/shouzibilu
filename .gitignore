@@ -6,3 +6,6 @@ __pycache__/
 data/msime-bigram.bin
 data/msime-trigram.bin
 data/msime-pinyin.db
+
+/dist/
+/.venv/

@@ -11,7 +11,12 @@
          margin: 0 auto; padding: 24px 16px; box-sizing: border-box;
          display: flex; flex-direction: column; height: 100%; }
   h1 { font-size: 20px; }
-  .bar { margin: 12px 0; color: #666; font-size: 14px; line-height: 2; }
+  .bar, .controls, .bar label { display: flex; align-items: center; }
+  .bar { margin: 12px 0; color: #666; font-size: 14px; line-height: 2;
+         flex-wrap: wrap; gap: 4px 10px; }
+  .bar label { gap: 4px; white-space: nowrap; }
+  .bar input[type="checkbox"] { margin: 0; }
+  .controls { gap: 7px; }
   select, button { font-size: 14px; }
   .ime-wrap { flex: 1; min-height: 240px; border: 1px solid #ccc; border-radius: 6px;
               overflow: hidden; }
@@ -29,10 +34,11 @@
     /* 等宽字体链：Maple Mono NF CN（web font，1:2），离线退化到 ime-mono 合成 */
     font-family: "Maple Mono NF CN", "ime-mono", Menlo, monospace;
   }
-  #mode { display: inline-block; min-width: 4em; padding: 0 6px; border-radius: 3px;
+  #mode { display: inline-block; min-width: 8em; white-space: nowrap; padding: 0 6px; border-radius: 3px;
           background: #4a90d9; color: #fff; font-size: 12px; text-align: center; }
   #mode.normal { background: #2d8a4e; }
-  #mode.search { background: #b07500; }
+  #mode.visual { background: #7754ad; }
+  #mode.search, #mode.command { background: #b07500; }
   #mode.en { background: #888; }
   #status { color: #999; font-size: 13px; margin-top: 16px; white-space: pre-wrap; }
   /* 虚拟键盘展开时：只留编辑区（body 底部 padding 由 JS 设为键盘高，编辑器贴住键盘） */
@@ -41,6 +47,11 @@
   }
   details { margin-top: 12px; font-size: 14px; color: #666; }
   h1 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    body { padding: 12px; }
+    h1 { gap: 4px 10px; margin: 6px 0; }
+    .bar { margin: 8px 0 12px; gap: 3px 8px; }
+  }
   .gh-star { font-size: 14px; font-weight: normal; text-decoration: none;
     color: #24292f; background: #f6f8fa; border: 1px solid #d0d7de;
     border-radius: 6px; padding: 2px 10px; }
@@ -75,49 +86,63 @@
   </div>
 </div>
 <div class="bar">
-  键盘:
-  <select id="keyMode" title="按键识别方式&#10;物理键 (e.code)：按键盘物理位置识别，配合布局表翻译成字母——系统键盘布局怎么设都不影响（推荐，可完全屏蔽系统布局）&#10;字母 (e.key)：按系统实际产出的字母识别（系统是 Dvorak 就出 Dvorak 字母）">
-    <option value="physical" selected>物理键 (e.code)</option>
-    <option value="letter">字母 (e.key)</option>
-  </select>
-  布局:
-  <select id="layout" title="键盘布局表（物理键模式下把物理键位翻译成字母）&#10;QWERTY:      qwertyuiop / asdfghjkl / zxcvbnm&#10;Dvorak:      ',.pyfgcrl / aoeuidhtns / ;qjkxbmwvz&#10;Dvorak4TZX:  ;,.kyfgclz / aoeiudrtsn / pqjhxbmwv（本站作者的 Dvorak 变体）">
-    <option value="qwerty">QWERTY</option>
-    <option value="dvorak">Dvorak</option>
-    <option value="dvorak4tzx" selected>Dvorak4TZX</option>
-  </select>
-  虚拟键盘:
-  <select id="vkb" title="触屏虚拟键盘（底部中间手柄上拉展开，键面随布局表渲染）&#10;自动：触屏设备显示上拉手柄&#10;开：总是显示（桌面端可用鼠标点字）&#10;关：隐藏&#10;Shift/Ctrl 为 sticky 单发；中/EN 键切换输入法；长按 ←/→ = Home/End；触屏打开时屏蔽系统键盘">
-    <option value="auto" selected>自动</option>
-    <option value="on">开</option>
-    <option value="off">关</option>
-  </select>
-  方案:
-  <select id="scheme" title="拼音方案&#10;双拼·自然码：每个音节恒 2 键（声母+韵母各一键），如 你好 = nihk&#10;全拼：完整拼音，如 你好 = nihao">
-    <option value="ziranma">双拼 · 自然码</option>
-    <option value="full">全拼</option>
-  </select>
-  <label title="精简 vim：NORMAL（移动/操作）/ 插入（输入+输入法）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
-  <br />
-  <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / SEARCH 查找">…</span>
+  <label>键盘
+    <select id="keyMode" title="按键识别方式&#10;物理键 (e.code)：按键盘物理位置识别，配合布局表翻译成字母——系统键盘布局怎么设都不影响（推荐，可完全屏蔽系统布局）&#10;字母 (e.key)：按系统实际产出的字母识别（系统是 Dvorak 就出 Dvorak 字母）">
+      <option value="physical" selected>物理键</option>
+      <option value="letter">系统字母</option>
+    </select>
+  </label>
+  <label>布局
+    <select id="layout" title="物理键模式使用所选布局。导出的 JSON 也可传给 szvim --keyboard-layout">
+      <option value="qwerty" selected>QWERTY</option>
+      <option value="dvorak">Dvorak</option>
+      <option value="dvorak4tzx">Dvorak (mod)</option>
+      <option value="colemak">Colemak</option>
+      <option value="custom" hidden>自定义</option>
+      <option value="load">导入布局…</option>
+      <option value="save">导出布局…</option>
+    </select>
+  </label>
+  <input type="file" id="layoutFile" accept=".json" hidden>
+  <label>虚拟键盘
+    <select id="vkb" title="触屏虚拟键盘（底部中间手柄上拉展开，键面随布局表渲染）&#10;自动：触屏设备显示上拉手柄&#10;开：总是显示（桌面端可用鼠标点字）&#10;关：隐藏&#10;Shift/Ctrl 为 sticky 单发；中/EN 键切换输入法；长按 ←/→ = Home/End；触屏打开时屏蔽系统键盘">
+      <option value="auto" selected>自动</option>
+      <option value="on">开</option>
+      <option value="off">关</option>
+    </select>
+  </label>
+  <label>方案
+    <select id="scheme" title="选择双拼方案或全拼。你好在自然码下输入 nihk，小鹤下输入 nihc，全拼为 nihao">
+      <option value="ziranma">双拼 · 自然码</option>
+    </select>
+  </label>
+  <div class="controls">
+    <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字，gv 重选&#10;. 重复上次修改（如 ciw 输入文字再按 Esc）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
+    <label title=":set nu! 切换行号"><input type="checkbox" id="lineNumbers" checked> 行号</label>
+    <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
+  </div>
+  <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 字符、行或块选择 / SEARCH 查找 / COMMAND 命令">…</span>
   <label title="模糊音：z=zh、c=ch、s=sh、in=ing、en=eng 混同匹配"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
-  符号:
-  <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
-    <option value="zh">中文符号</option>
-    <option value="en">英文符号</option>
-    <option value="tw">繁体符号</option>
-  </select>
-  翻页:
-  <select id="paging" title="候选翻页键（仅在拼音输入中生效；PgUp/PgDn 总是可用）&#10;空缓冲时 , 是动态词触发（需空白/换行/文首之后，,check → ✅）">
-    <option value=",." selected>, .</option>
-    <option value="-=">- =</option>
-    <option value="[]">[ ]</option>
-    <option value="pg">仅 PgUp/PgDn</option>
-  </select>
-  <button id="exportBtn" title="导出调频与自造词学习数据（JSON 文件）">导出</button>
-  <button id="importBtn" title="导入学习数据（JSON 数组，与导出格式一致）">导入</button>
-  <button id="clearBtn" title="清空全部调频与自造词学习数据（localStorage）">清空学习</button>
-  <button id="resetBtn" title="恢复编辑器初始介绍文字（当前内容会被覆盖，可先复制保存）">重置</button>
+  <label>符号
+    <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
+      <option value="zh">中文符号</option>
+      <option value="en">英文符号</option>
+      <option value="tw">繁体符号</option>
+    </select>
+  </label>
+  <label>翻页
+    <select id="paging" title="候选翻页键（仅在拼音输入中生效；PgUp/PgDn 总是可用）&#10;空缓冲时 , 是动态词触发（需空白/换行/文首之后，,check → ✅）">
+      <option value=",." selected>, . 和 [ ]</option>
+      <option value="-=">- =</option>
+      <option value="pg">仅 PgUp/PgDn</option>
+    </select>
+  </label>
+  <div class="controls">
+    <button id="exportBtn" title="导出调频与自造词学习数据（JSON 文件）">导出</button>
+    <button id="importBtn" title="导入学习数据（JSON 数组，与导出格式一致）">导入</button>
+    <button id="clearBtn" title="清空全部调频与自造词学习数据（localStorage）">清空学习</button>
+    <button id="resetBtn" title="恢复编辑器初始介绍文字（当前内容会被覆盖，可先复制保存）">重置</button>
+  </div>
   <input type="file" id="importFile" accept=".json" style="display:none">
 </div>
 <textarea id="editor" autocomplete="off" autocorrect="off" autocapitalize="off"
@@ -145,6 +170,8 @@ const schemeSel = document.getElementById("scheme");
 const layoutSel = document.getElementById("layout");
 const keyModeSel = document.getElementById("keyMode");
 const vimBox = document.getElementById("vim");
+const numberBox = document.getElementById("lineNumbers");
+const expandBox = document.getElementById("expandTab");
 const punctSel = document.getElementById("punct");
 const fuzzyBox = document.getElementById("fuzzy");
 const pagingSel = document.getElementById("paging");
@@ -160,12 +187,12 @@ const buildInfoEl = document.getElementById("buildInfo");
 
 // 版本戳：make wasm 时由 tools/stamp_build.py 写入（日期 + commit 短哈希），
 // 页面上明示构建版本，避免 CDN/浏览器缓存导致新旧混用却看不出来。
-const BUILD_INFO = "2026-10-05 12759ca";
+const BUILD_INFO = "2026-12-20 a71cfbd";
 buildInfoEl.textContent = BUILD_INFO || "开发版";
 
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
 const BOOT_CONTROLS = [
-  editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, punctSel,
+  editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, numberBox, expandBox, punctSel,
   fuzzyBox, pagingSel, vkbSel,
   ...document.querySelectorAll(".bar button"),
   ...document.querySelectorAll("#mappings + div button"),
@@ -183,7 +210,7 @@ function hideBoot() {
 
 // 数据文件原始字节数（构建时由 tools/stamp_build.py 刷新）：gzip 传输下
 // Content-Length 是压缩字节数，而 resp.body 读到的是解压后字节，两者不可比。
-const DATA_SIZES = { "data/naive_pinyin.bigram.bin": 6696616, "data/naive_pinyin.dict.txt": 25462199 };
+const DATA_SIZES = { "data/naive_pinyin.bigram.bin": 6694312, "data/naive_pinyin.dict.txt": 26264708 };
 
 // 带进度的 fetch。GitHub Pages 对文本资源带 Content-Encoding: gzip 下发，
 // 此时 Content-Length 是压缩字节数，分母改用构建时戳进去的原始大小；
@@ -229,8 +256,8 @@ AI 时代，留一个独立的中文输入环境，手写一点文字。
 
 —— 中文输入 ——
 
-按 i 进入插入模式，直接打拼音（默认双拼·自然码，可在上方切全拼）。
-空格/数字选字，, . 翻页，标点键首选上屏并出标点。
+按 i 进入插入模式，直接打拼音（默认双拼·自然码，可在上方切换方案或全拼）。
+空格/数字选字，逗号或 [ 上一页，句点或 ] 下一页。首页和末页不循环。
 Backspace 逐字母删，Esc 清空，回车把字母原样上屏。
 
 组词光标（这样学新词）：打完一长串编码后按 ← →，光标按音节移动，
@@ -242,7 +269,7 @@ Backspace 逐字母删，Esc 清空，回车把字母原样上屏。
 ,check → ✅，,date → 今天，,time → 现在。
 逗号前是字（如中文「，」后接拼音）就永远是普通逗号，写作完全无感。
 
-Shift 单击切换中/英文；Shift+字母 = 上屏首选再写大写。
+插入和搜索中单按 Control 或 Shift 切换中英文，也可按 F2。Shift+字母上屏首选再写大写。
 
 —— vim ——
 
@@ -250,16 +277,23 @@ Esc 回普通模式（Ctrl+[、Ctrl+C 同效）。i 插入，a 附插，
 A 行尾插入，I 行首非空白插入，o/O 上下开新行。
 移动：h j k l、0 ^ $、w b e（每个汉字一词）、gg G、%、
 f F t T 行内找字符。查找：/ 向下 ? 向上（可打拼音搜中文），
-n N 重复。操作：d c y > 配移动或文本对象；dd cc yy >> << 整行；
+n N 重复。v 选字符，V 选整行，Ctrl+V 选矩形。o 交换两端，* 搜选区。
+块选后 I 在左侧插入，A 在右侧追加，c 修改。第一行输入完按 Esc 应用到其余行。
+操作：d c y > 配移动或文本对象；dd cc yy >> << 整行；
 x 删字，p P 粘贴，u 撤销，r 替换单字符。
 J 合并下一行（补空格），gJ 合并（不补空格）。
 文本对象：iw aw、引号（含 “” ‘’）、括号（含 （）【】《》「」）。
 比如 diw 删一词，ci( 改括号内，da“ 连引号删。
+ciw 换一个词，按 Esc 结束。移到另一个词按 . 重复修改。
+V 选几行按 > 缩进，gv 重选上次选区，再按 > 可继续缩进。
+
+:set nu! 切换行号，:set noet 输入真实 Tab（Makefile），:set et 恢复空格。
+:set 查看设置。Tab 制表位和缩进宽度固定为 4，也可直接点上方两个开关。
 
 —— 触屏 ——
 
 底部中间的手柄上拉展开虚拟键盘，键面随布局表渲染（设置里可关/强制开）。
-数字符号顶部两排直按；双拼时字母键标注自然码韵母（浅绿小字）。
+数字符号顶部两排直按；双拼时字母键标注当前方案的声母和韵母（浅绿小字）。
 Shift/Ctrl 点一下武装一次；中/EN 键切换；长按 ←/→ = Home/End；
 长按 👆 = 放大镜拖动光标。键盘展开时进入专注模式（页面只留编辑区），
 系统输入法不会弹出。
@@ -267,30 +301,21 @@ Shift/Ctrl 点一下武装一次；中/EN 键切换；长按 ←/→ = Home/End�
 你的文字和输入习惯只存在这个浏览器里，哪儿也不去。
 `;
 
-let Module, dictData, ziranma;
+let Module, dictData, customLayout;
+const schemes = new Map();
 let engineCtx = null;
 let ime = null;
 let vkb = null;
-let spFinals = null;   // 键 -> [韵母]（自然码反查表，双拼键面标注用）
 let loadMs = "?";
 let bigramData = null;  // bigram 语言模型（词格整句解码），异步加载可选
 
-// 从双拼码表（编码->拼音）反推每个键携带的韵母：只取声母编码
-// （零声母二字拼如 ai/er 按字面打，不占键位标注）；zh/ch/sh = v/i/u 三键。
-function buildShuangpinFinals(map) {
-  const finals = {};
-  for (const [code, py] of Object.entries(map)) {
-    if (code.length !== 2) continue;
-    const c1 = code[0], c2 = code[1];
-    let fin;
-    if ("bpmfdtnlgkhjqxrzcsyw".includes(c1)) fin = py.slice(1);
-    else if (c1 === "v" || c1 === "i" || c1 === "u") fin = py.slice(2);
-    else continue;
-    (finals[c2] = finals[c2] || new Set()).add(fin);
-  }
-  const out = {};
-  for (const k of Object.keys(finals)) out[k] = [...finals[k]].sort();
-  return out;
+function activeLayout() {
+  return layoutSel.value === "custom" ? customLayout : layoutSel.value;
+}
+function setCustomLayout(layout) {
+  if (typeof layout !== "object") throw new TypeError("需要 JSON 键位表");
+  customLayout = ImeEditor.layoutTable(layout);
+  layoutSel.querySelector('[value="custom"]').hidden = false;
 }
 
 function vkbApplySetting() {
@@ -304,15 +329,17 @@ function loadSettings() {
 }
 function saveSettings() {
   localStorage.setItem(LS_SETTINGS, JSON.stringify({
-    scheme: schemeSel.value, layout: layoutSel.value, keyMode: keyModeSel.value,
+    scheme: schemeSel.value, layout: layoutSel.value, customLayout, keyMode: keyModeSel.value,
     vim: vimBox.checked, punct: punctSel.value, fuzzy: fuzzyBox.checked,
     paging: pagingSel.value, vkb: vkbSel.value,
+    lineNumbers: numberBox.checked, expandTab: expandBox.checked,
   }));
 }
 function loadMappings() {
   try {
     const m = JSON.parse(localStorage.getItem(LS_MAPPINGS) || "null");
-    if (m && typeof m === "object" && !Array.isArray(m)) return m;
+    if (m && typeof m === "object" && !Array.isArray(m) &&
+        Object.values(m).every(v => typeof v === "string")) return m;
   } catch (e) { /* fall through */ }
   return ImeEditor.DEFAULT_MAPPINGS;
 }
@@ -340,6 +367,7 @@ function setupMonoFont() {
 
 // ---------- 内容持久化（10s 定时 + 页面隐藏时冲刷） ----------
 function persistAll() {
+  flushLearning();
   localStorage.setItem(LS_CONTENT, editor.value);
   localStorage.setItem(LS_MAPPINGS_DRAFT, mappingsTa.value);
 }
@@ -351,26 +379,38 @@ async function boot() {
   Module = await createNaivePinyin();
   setBoot("下载词典…", 0.08);
   dictData = await fetchWithProgress("data/naive_pinyin.dict.txt", "下载词典");
-  ziranma = await fetch("wasm/ziranma.json").then(r => r.json());
+  // 同一份 C++ 方案表同时驱动解码、选项和虚拟键盘上的提示。
+  const profiles = JSON.parse(Module.ccall("np_shuangpin_schemes", "string", [], []));
+  for (const profile of profiles) schemes.set(profile.name, profile);
+  schemeSel.replaceChildren(...profiles.map(p => new Option("双拼 · " + p.label, p.name)),
+    new Option("全拼", "full"));
   // bigram 语言模型异步加载：就绪后注入当前引擎；失败（如 404）静默
   // 退回 unigram 解码，页面行为与从前一致。
   fetchWithProgress("data/naive_pinyin.bigram.bin", "下载语言模型")
     .then(buf => {
       bigramData = buf;
-      if (engineCtx) rebuildEngine();
-      updateStatus();
+      if (engineCtx) {
+        loadBigram();
+        updateStatus();
+      }
     })
     .catch(() => {});
 
   // 恢复设置
   const s = loadSettings();
-  if (s.scheme) schemeSel.value = s.scheme;
-  if (s.layout) layoutSel.value = s.layout;
+  if (s.scheme === "full" || schemes.has(s.scheme)) schemeSel.value = s.scheme;
+  if (s.customLayout) {
+    try { setCustomLayout(s.customLayout); } catch {}  // 忽略损坏的本地数据
+  }
+  if (Object.hasOwn(ImeEditor.LAYOUTS, s.layout) || (s.layout === "custom" && customLayout))
+    layoutSel.value = s.layout;
   if (s.keyMode) keyModeSel.value = s.keyMode;
   if (s.vim != null) vimBox.checked = s.vim;
+  if (s.lineNumbers != null) numberBox.checked = s.lineNumbers;
+  if (s.expandTab != null) expandBox.checked = s.expandTab;
   if (s.punct) punctSel.value = s.punct;
   if (s.fuzzy != null) fuzzyBox.checked = s.fuzzy;
-  if (s.paging) pagingSel.value = s.paging;
+  if (s.paging) pagingSel.value = s.paging === "[]" ? ",." : s.paging;
   if (s.vkb) vkbSel.value = s.vkb;
 
   setBoot("构建词典索引…", 0.97);
@@ -380,14 +420,15 @@ async function boot() {
   // 恢复上次内容与映射草稿（首次打开显示介绍文字）
   const saved = localStorage.getItem(LS_CONTENT);
   editor.value = saved != null ? saved : DEFAULT_TEXT;
+  editor.setSelectionRange(0, 0);
   const draft = localStorage.getItem(LS_MAPPINGS_DRAFT);
   mappingsTa.value = draft != null ? draft : JSON.stringify(loadMappings(), null, 2);
-  spFinals = buildShuangpinFinals(ziranma.shuangpin.map);
   attachEditor();
   vkb = VirtualKeyboard.attach(ime, editor, {
     coarse,
     // 仅双拼方案下给键面韵母标注（全拼不标）
-    getShuangpinFinals: () => schemeSel.value === "ziranma" ? spFinals : null,
+    getShuangpinFinals: () => schemes.get(schemeSel.value)?.finals,
+    getShuangpinInitials: () => schemes.get(schemeSel.value)?.initials,
     padContent: false,   // 不用内容 padding，改由 body 收底让编辑器贴住键盘
     onToggle(open, kbHeight) {
       document.body.classList.toggle("vkb-open", open);   // 隐藏标题/工具栏/状态
@@ -400,47 +441,44 @@ async function boot() {
   if (!coarse) editor.focus();   // 触屏上自动聚焦会弹系统键盘
 }
 
-function rebuildEngine() {
-  if (engineCtx) Module.ccall("np_destroy", null, ["number"], [engineCtx]);
-  const config = { max_candidates: 50 };
-  if (schemeSel.value === "ziranma") config.shuangpin = ziranma.shuangpin;
-  if (fuzzyBox.checked) config.fuzzy = [["z","zh"],["c","ch"],["s","sh"],["in","ing"],["en","eng"]];
+function learningData() {
   try {
-    config.user_freq = JSON.parse(localStorage.getItem(LS_FREQ) || "[]");
-  } catch (e) { config.user_freq = []; }
-  engineCtx = Module.ccall("np_create", "number", ["string"], [JSON.stringify(config)]);
-  const ptr = Module._malloc(dictData.byteLength);
-  Module.HEAPU8.set(new Uint8Array(dictData), ptr);
+    const entries = JSON.parse(localStorage.getItem(LS_FREQ) || "[]");
+    if (validLearning(entries)) return entries;
+  } catch {}
+  return [];
+}
+
+function validLearning(entries) {
+  return Array.isArray(entries) && entries.every(e =>
+    typeof e?.pinyin === "string" && typeof e.word === "string" &&
+    Number.isSafeInteger(e.count) && e.count >= 0 && e.count <= 2147483647);
+}
+
+function rebuildEngine(discardLearning = false) {
+  if (discardLearning) { clearTimeout(saveTimer); saveTimer = null; }
+  else flushLearning();
+  const config = { max_candidates: 50, shuangpin: schemeSel.value };
+  if (fuzzyBox.checked) config.fuzzy = [["z","zh"],["c","ch"],["s","sh"],["in","ing"],["en","eng"]];
+  config.user_freq = learningData();
   const t0 = performance.now();
-  Module.ccall("np_load_dict", "number", ["number","number","number"], [engineCtx, ptr, dictData.byteLength]);
+  const ctx = ImeEditor.createContext(Module, config, dictData);
+  if (engineCtx) Module._np_destroy(engineCtx);
+  engineCtx = ctx;
   loadMs = (performance.now() - t0).toFixed(0);
-  Module._free(ptr);
-  if (bigramData) {
-    const lmPtr = Module._malloc(bigramData.byteLength);
-    Module.HEAPU8.set(new Uint8Array(bigramData), lmPtr);
-    Module.ccall("np_load_lm", "number", ["number","number","number"],
-                 [engineCtx, lmPtr, bigramData.byteLength]);
-    Module._free(lmPtr);
-  }
+  if (bigramData) loadBigram();
+  ime?.setOption({cancel: true});
   updateStatus();
+}
+
+function loadBigram() {
+  if (!ImeEditor.loadBytes(Module, engineCtx, Module._np_load_lm, bigramData)) bigramData = null;
 }
 
 // 引擎适配器：ime-editor 通过它访问 wasm（闭包内取最新 ctx，重建无感）
 const engineAdapter = {
-  query(input) {
-    return JSON.parse(Module.ccall("np_query", "string", ["number","string"], [engineCtx, input]));
-  },
-  segment(input) {
-    return JSON.parse(Module.ccall("np_segment", "string", ["number","string"], [engineCtx, input]));
-  },
-  commit(segments) {
-    Module.ccall("np_commit", null, ["number","string"], [engineCtx, JSON.stringify(segments)]);
-    scheduleSave();
-  },
-  learnWord(key, word) {
-    Module.ccall("np_learn_word", null, ["number","string","string"], [engineCtx, key, word]);
-    scheduleSave();
-  },
+  get M() { return Module; },
+  get ctx() { return engineCtx; },
   dumpUser() {
     return Module.ccall("np_dump_user", "string", ["number"], [engineCtx]);
   },
@@ -449,25 +487,31 @@ const engineAdapter = {
 let saveTimer = null;
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    localStorage.setItem(LS_FREQ, engineAdapter.dumpUser());
-    updateStatus();
-  }, 500);
+  saveTimer = setTimeout(flushLearning, 500);
+}
+function flushLearning() {
+  if (!saveTimer || !engineCtx) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  localStorage.setItem(LS_FREQ, engineAdapter.dumpUser());
+  updateStatus();
 }
 
 function updateStatus() {
-  const learned = JSON.parse(localStorage.getItem(LS_FREQ) || "[]").length;
+  const learned = learningData().length;
   const lm = bigramData
     ? ` · 语言模型 ${(bigramData.byteLength/1048576).toFixed(1)} MB` : "";
   status.textContent =
     `词典 ${(dictData.byteLength/1048576).toFixed(1)} MB · 解析 ${loadMs} ms${lm} · 学习数据 ${learned} 条\n` +
-    "i 进入插入 · Esc/Ctrl+[ 回普通 · / 搜索 · , 动态词 · ←→ 组词光标 · Shift 切换中英文\n" +
+    "i 插入 · Esc 普通 · v 字符 · V 整行 · Ctrl+V 块选 · * 搜选区 · 单按 Ctrl / Shift 切中英\n" +
     "注意：请把 OS 输入法切到英文状态使用（网页无法压制激活的系统输入法）。";
 }
 
 function onMode(mode, english) {
   modeBadge.className = "";
   if (mode === "NORMAL") { modeBadge.textContent = "NORMAL"; modeBadge.className = "normal"; }
+  else if (mode.startsWith("VISUAL")) { modeBadge.textContent = mode; modeBadge.className = "visual"; }
+  else if (mode === "COMMAND") { modeBadge.textContent = mode; modeBadge.className = "command"; }
   else if (mode === "SEARCH") { modeBadge.textContent = "SEARCH"; modeBadge.className = "search"; }
   else if (english) { modeBadge.textContent = "EN"; modeBadge.className = "en"; }
   else modeBadge.textContent = "中";
@@ -476,14 +520,19 @@ function onMode(mode, english) {
 function attachEditor() {
   ime = ImeEditor.attach(editor, {
     getEngine: () => engineAdapter,
-    layout: layoutSel.value,
+    layout: activeLayout(),
     keyMode: keyModeSel.value,
     vim: vimBox.checked,
     punctStyle: punctSel.value,
     pagingKeys: pagingSel.value === "pg" ? null : pagingSel.value,
     mappings: loadMappings(),
-    indent: "    ",
-    onMode,
+    lineNumbers: numberBox.checked, expandTab: expandBox.checked,
+    onSettings({lineNumbers, expandTab}) {
+      numberBox.checked = lineNumbers;
+      expandBox.checked = expandTab;
+      saveSettings();
+    },
+    onMode, onLearn: scheduleSave,
   });
 }
 
@@ -494,14 +543,40 @@ schemeSel.onchange = () => {
   saveSettings(); editor.focus();
 };
 fuzzyBox.onchange = () => { rebuildEngine(); saveSettings(); editor.focus(); };
+const layoutFile = document.getElementById("layoutFile");
+function applyLayout() {
+  ime.setOption({layout: activeLayout()});
+  vkb?.refresh();
+  saveSettings();
+  editor.focus();
+}
 layoutSel.onchange = () => {
-  ime.setOption({layout: layoutSel.value});
-  if (vkb) vkb.refresh();   // 键面随布局表重渲染
-  saveSettings(); editor.focus();
+  const action = layoutSel.value;
+  if (action !== "load" && action !== "save") return applyLayout();
+  layoutSel.value = loadSettings().layout || "qwerty";
+  if (action === "load") return layoutFile.click();
+  downloadJSON(layoutSel.value + ".json", JSON.stringify(ime.getLayoutTable(), null, 2) + "\n");
+  editor.focus();
+};
+layoutFile.onchange = async () => {
+  const file = layoutFile.files[0];
+  if (!file) return;
+  try {
+    setCustomLayout(JSON.parse(await file.text()));
+    layoutSel.value = "custom";
+    applyLayout();
+  } catch (e) {
+    status.textContent = "布局导入失败，" + e.message;
+  }
+  layoutFile.value = "";
 };
 vkbSel.onchange = () => { vkbApplySetting(); saveSettings(); editor.focus(); };
 keyModeSel.onchange = () => { ime.setOption({keyMode: keyModeSel.value}); saveSettings(); editor.focus(); };
 vimBox.onchange = () => { ime.setOption({vim: vimBox.checked}); saveSettings(); editor.focus(); };
+numberBox.onchange = expandBox.onchange = () => {
+  ime.setOption({lineNumbers: numberBox.checked, expandTab: expandBox.checked});
+  editor.focus();
+};
 punctSel.onchange = () => { ime.setOption({punctStyle: punctSel.value}); saveSettings(); editor.focus(); };
 pagingSel.onchange = () => {
   ime.setOption({pagingKeys: pagingSel.value === "pg" ? null : pagingSel.value});
@@ -521,7 +596,7 @@ document.getElementById("mappingsSave").onclick = () => {
   // eval 条目确认（导入他人配置 = 执行他人代码）
   const evals = Object.entries(m).filter(([, v]) =>
     typeof v === "string" && v.startsWith("eval:"));
-  for (const [k] of evals) {
+  for (const k of Object.keys(m)) {
     if (typeof m[k] !== "string") { mappingsMsg.textContent = k + " 的值应为字符串"; return; }
   }
   if (evals.length) {
@@ -541,14 +616,16 @@ document.getElementById("mappingsReset").onclick = () => {
 };
 
 // ---------- 学习数据 导出/导入/清空 ----------
-document.getElementById("exportBtn").onclick = () => {
-  const blob = new Blob([engineAdapter.dumpUser()], { type: "application/json" });
+function downloadJSON(name, content) {
+  const blob = new Blob([content], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "naive_pinyin_user_freq.json";
+  a.download = name;
   a.click();
-  URL.revokeObjectURL(a.href);
-};
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+document.getElementById("exportBtn").onclick = () =>
+  downloadJSON("naive_pinyin_user_freq.json", engineAdapter.dumpUser());
 
 const importFile = document.getElementById("importFile");
 document.getElementById("importBtn").onclick = () => importFile.click();
@@ -557,9 +634,9 @@ importFile.onchange = async () => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (!Array.isArray(data)) throw new Error("格式应为 JSON 数组");
+    if (!validLearning(data)) throw new Error("需要由 pinyin、word 和整数 count 组成的条目数组");
     localStorage.setItem(LS_FREQ, JSON.stringify(data));
-    rebuildEngine();
+    rebuildEngine(true);
     status.textContent = `已导入 ${data.length} 条学习数据。`;
   } catch (e) {
     status.textContent = "导入失败: " + e.message;
@@ -580,7 +657,7 @@ document.getElementById("resetBtn").onclick = () => {
 document.getElementById("clearBtn").onclick = () => {
   if (!confirm("清空全部调频与自造词学习数据？")) return;
   localStorage.removeItem(LS_FREQ);
-  rebuildEngine();
+  rebuildEngine(true);
   status.textContent = "学习数据已清空。";
 };
 

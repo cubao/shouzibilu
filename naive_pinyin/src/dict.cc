@@ -44,7 +44,7 @@ void Dict::AddEntry(const std::string& key, const std::string& word,
     if (e.word == word) {
       if (score > e.score) {
         e.score = score;
-        std::sort(entries.begin(), entries.end(),
+        std::stable_sort(entries.begin(), entries.end(),
                   [](const DictEntry& a, const DictEntry& b) {
                     return a.score > b.score;
                   });
@@ -53,7 +53,7 @@ void Dict::AddEntry(const std::string& key, const std::string& word,
     }
   }
   entries.push_back({word, score});
-  std::sort(entries.begin(), entries.end(),
+  std::stable_sort(entries.begin(), entries.end(),
             [](const DictEntry& a, const DictEntry& b) {
               return a.score > b.score;
             });
@@ -125,12 +125,12 @@ bool Dict::Load(const char* data, size_t size) {
         for (const char* d = colon + 1; d < comma; ++d) {
           if (*d >= '0' && *d <= '9') score = score * 10 + (*d - '0');
         }
-        entries.push_back({std::string(q, colon - q), score});
+        entries.push_back({std::string(q, colon - q), score, comma[-1] == '!'});
         ++num_entries_;
         q = comma + 1;
       }
       // 文件内已按分数降序生成，但保险起见再排一次。
-      std::sort(entries.begin(), entries.end(),
+      std::stable_sort(entries.begin(), entries.end(),
                 [](const DictEntry& a, const DictEntry& b) {
                   return a.score > b.score;
                 });

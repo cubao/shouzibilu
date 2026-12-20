@@ -1,6 +1,7 @@
 #include "ngram.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace naive_pinyin {
@@ -67,7 +68,9 @@ bool NgramTable::Load(const char* data, size_t size) {
   const char* value_base =
       data + kHeaderBytes + static_cast<size_t>(count) * kKeyBytes;
   for (uint32_t i = 0; i < count; ++i) {
-    values.push_back(ReadF32LE(value_base + static_cast<size_t>(i) * kValueBytes));
+    float score = ReadF32LE(value_base + static_cast<size_t>(i) * kValueBytes);
+    if (!std::isfinite(score)) return false;
+    values.push_back(score);
   }
   keys_ = std::move(keys);
   values_ = std::move(values);

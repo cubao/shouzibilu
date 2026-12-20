@@ -5,11 +5,7 @@
 //   const engine = await createEngine({ shuangpin: ziranma.shuangpin });
 //   engine.query('nihkuijx').candidates[0].text  // => 你好世界
 //
-// 浏览器 (bundler):
-//   import { createEngine, ziranma } from '@cubao/naive-pinyin';
-//   const dict = await fetch(require.resolve('@cubao/naive-pinyin/naive_pinyin.dict.txt'))
-//     .then(r => r.arrayBuffer());
-//   const engine = await createEngine({ shuangpin: ziranma.shuangpin }, dict);
+// 浏览器: import { attachVim } from "@cubao/naive-pinyin/browser";
 "use strict";
 
 const createNaivePinyin = require("./naive_pinyin.js");
@@ -57,19 +53,7 @@ class Engine {
   static async create(config = {}, dictData) {
     const M = await loadModule();
     if (!dictData) dictData = loadBundledDict();
-    const ctx = M.ccall("np_create", "number", ["string"],
-                        [JSON.stringify(config)]);
-    if (!ctx) throw new Error("np_create failed: 配置 JSON 有误");
-    const ptr = M._malloc(dictData.length);
-    M.HEAPU8.set(dictData, ptr);
-    const ok = M.ccall("np_load_dict", "number",
-                       ["number", "number", "number"],
-                       [ctx, ptr, dictData.length]);
-    M._free(ptr);
-    if (ok !== 1) {
-      M.ccall("np_destroy", null, ["number"], [ctx]);
-      throw new Error("np_load_dict failed: 词典数据有误");
-    }
+    const ctx = require("./ime-editor.js").createContext(M, config, dictData);
     return new Engine(M, ctx);
   }
 
@@ -111,13 +95,7 @@ class Engine {
   // 加载 bigram 语言模型（MSNG v1 表，可选）。成功返回 true；失败返回
   // false 且引擎保持无语言模型的 unigram 解码（行为与从前一致）。
   loadLm(data) {
-    const ptr = this.M._malloc(data.length);
-    this.M.HEAPU8.set(data, ptr);
-    const ok = this.M.ccall("np_load_lm", "number",
-                            ["number", "number", "number"],
-                            [this.ctx, ptr, data.length]);
-    this.M._free(ptr);
-    return ok === 1;
+    return require("./ime-editor.js").loadBytes(this.M, this.ctx, this.M._np_load_lm, data);
   }
 
   // Node 快捷方式：加载包内 bigram 表。浏览器请 fetch 后用 loadLm()。
@@ -136,6 +114,10 @@ class Engine {
 module.exports = {
   Engine,
   ziranma,
+  attachVim: async (textarea, options) => {
+    const { attachVim } = await import("./browser.mjs");
+    return attachVim(textarea, options);
+  },
   createEngine: (config, dictData) => Engine.create(config, dictData),
   // 浏览器 IME 编辑器（textarea 接管 + 候选弹窗 + 动态词 + 精简 vim）。
   // 懒加载：require 时不碰 DOM，仅在浏览器中 attach 时才需要。

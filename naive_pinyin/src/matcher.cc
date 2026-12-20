@@ -182,7 +182,7 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
         if (seen.insert(r.entry->word).second) {
           MatchCandidate c;
           c.text = r.entry->word;
-          c.consumed = m;
+          c.consumed = r.edge->end;  // 选前缀词后还要保留余下的拼音
           c.score = score;
           c.segments.emplace_back(r.edge->key, r.entry->word);
           merged.push_back(std::move(c));

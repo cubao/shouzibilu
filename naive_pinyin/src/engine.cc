@@ -57,7 +57,8 @@ void EngineImpl::Commit(const std::string& segments_json) {
   }
   if (!j.is_array()) return;
   for (const auto& seg : j) {
-    if (!seg.contains("key") || !seg.contains("word")) continue;
+    if (!seg.contains("key") || !seg.at("key").is_string() ||
+        !seg.contains("word") || !seg.at("word").is_string()) continue;
     user_freq_.Commit(seg.at("key").get<std::string>(),
                       seg.at("word").get<std::string>());
   }
@@ -70,32 +71,59 @@ void EngineImpl::LearnWord(const std::string& key, const std::string& word) {
   user_freq_.Commit(key, word);
 }
 
-std::string EngineImpl::Query(const std::string& input) const {
-  // 输入校验：只接受小写字母和音节分隔符。
-  for (char ch : input) {
-    if (!(ch >= 'a' && ch <= 'z') && ch != '\'') {
-      nlohmann::json err;
-      err["error"] = "invalid input: only a-z and ' allowed";
-      err["input"] = input;
-      return err.dump();
-    }
-  }
+void EngineImpl::Commit(const MatchCandidate& candidate) {
+  for (const auto& seg : candidate.segments) user_freq_.Commit(seg.first, seg.second);
+}
 
+std::vector<MatchCandidate> EngineImpl::Lookup(const std::string& input,
+                                               bool opens_sentence) const {
   Matcher matcher(dict_, config_.fuzzy, config_.max_candidates,
                   config_.segment_penalty,
                   config_.shuangpin_map.empty() ? nullptr
                                                 : &config_.shuangpin_map,
                   &user_freq_);
-  if (config_.lattice.enabled && !bigram_.empty()) {
+  auto options = config_.lattice;
+  options.opens_sentence = opens_sentence;
+  if (options.enabled && !bigram_.empty()) {
     matcher.SetLm(&bigram_, trigram_.empty() ? nullptr : &trigram_,
-                  &config_.lattice);
+                  &options);
   }
-  std::vector<MatchCandidate> candidates = matcher.Match(input);
+  return matcher.Match(input);
+}
+
+bool EngineImpl::CanTypeSemicolon(const std::string& raw, size_t caret) const {
+  if (!caret || caret > raw.size() || config_.shuangpin_map.empty()) return false;
+  auto start = raw.rfind('\'', caret - 1) + 1;
+  return (caret - start) % 2 && HasSemicolonFinal(raw[caret - 1]);
+}
+
+bool EngineImpl::HasSemicolonFinal(char initial) const {
+  return config_.shuangpin_map.count(std::string{initial, ';'});
+}
+
+bool EngineImpl::ValidInput(const std::string& input) const {
+  size_t start = 0;
+  for (size_t i = 0; i < input.size(); ++i) {
+    char ch = input[i];
+    if (ch == '\'') {
+      start = i + 1;
+    } else if (ch < 'a' || ch > 'z') {
+      if (ch != ';' || !((i - start) % 2) || !HasSemicolonFinal(input[i - 1])) return false;
+    }
+  }
+  return true;
+}
+
+std::string EngineImpl::Query(const std::string& input) const {
+  if (!ValidInput(input)) {
+    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
+                          {"input", input}}.dump();
+  }
 
   nlohmann::json out;
   out["input"] = input;
   out["candidates"] = nlohmann::json::array();
-  for (const MatchCandidate& c : candidates) {
+  for (const MatchCandidate& c : Lookup(input)) {
     nlohmann::json segs = nlohmann::json::array();
     for (const auto& [key, word] : c.segments) {
       segs.push_back({{"key", key}, {"word", word}});
@@ -111,16 +139,17 @@ std::string EngineImpl::Query(const std::string& input) const {
 }
 
 std::string EngineImpl::Segment(const std::string& input) const {
-  // 输入校验：与 Query 一致，只接受小写字母和音节分隔符。
-  for (char ch : input) {
-    if (!(ch >= 'a' && ch <= 'z') && ch != '\'') {
-      nlohmann::json err;
-      err["error"] = "invalid input: only a-z and ' allowed";
-      err["input"] = input;
-      return err.dump();
-    }
+  if (!ValidInput(input)) {
+    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
+                          {"input", input}}.dump();
   }
 
+  auto result = Split(input);
+  return nlohmann::json{{"input", input}, {"boundaries", result.boundaries},
+                        {"path", result.path}}.dump();
+}
+
+EngineImpl::Preedit EngineImpl::Split(const std::string& input) const {
   Segmentation seg = config_.shuangpin_map.empty()
                          ? SegmentFullPinyin(input)
                          : SegmentShuangpin(input, config_.shuangpin_map);
@@ -142,16 +171,14 @@ std::string EngineImpl::Segment(const std::string& input) const {
     }
   }
 
-  nlohmann::json out;
-  out["input"] = input;
-  out["boundaries"] = nlohmann::json::array();
+  Preedit out;
   for (int i = 0; i <= n; ++i) {
-    if (reach[i]) out["boundaries"].push_back(i);
+    if (reach[i]) out.boundaries.push_back(i);
   }
-  if (!reach[n]) out["boundaries"].push_back(n);
+  if (!reach[n]) out.boundaries.push_back(n);
 
   // 主切分路径（preedit 分词显示用）：贪心最长边，落单字母/ apostrophe 自成一站。
-  nlohmann::json path = nlohmann::json::array();
+  auto& path = out.path;
   path.push_back(0);
   for (int i = 0; i < n;) {
     if (seg.boundary[i]) {  // apostrophe：跳到其后
@@ -169,8 +196,7 @@ std::string EngineImpl::Segment(const std::string& input) const {
       i = best;
     }
   }
-  out["path"] = std::move(path);
-  return out.dump();
+  return out;
 }
 
 }  // namespace naive_pinyin

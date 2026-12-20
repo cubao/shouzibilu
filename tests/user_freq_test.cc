@@ -1,6 +1,7 @@
 #include "../naive_pinyin/src/user_freq.h"
 
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include <naive_pinyin/c_api.h>
@@ -149,4 +150,13 @@ TEST(user_freq, commit_ignores_garbage) {
   // 不崩溃, 查询正常
   ASSERT_EQ(Query(ctx, "jinan")["candidates"][0]["text"], "极难");
   np_destroy(ctx);
+}
+
+TEST(user_freq, saturates_imported_counts) {
+  naive_pinyin::UserFreq freq;
+  int limit = std::numeric_limits<int>::max();
+  freq.Load({{"ni", "你", limit}});
+  freq.Commit("ni", "你");
+  ASSERT_EQ(freq.Count("ni", "你"), limit);
+  ASSERT_EQ(freq.Boost("ni", "你"), 600);
 }

@@ -11,6 +11,7 @@ namespace naive_pinyin {
 struct DictEntry {
   std::string word;
   int score = 0;  // 0..1000，越高越常用
+  bool sentence_excluded = false;  // v3: 分数尾随 !，仍允许直接选词
 };
 
 // 紧凑文本格式（每行）：

@@ -1,6 +1,7 @@
 #include "user_freq.h"
 
 #include <algorithm>
+#include <limits>
 
 #include <nlohmann/json.hpp>
 
@@ -13,7 +14,8 @@ std::string Encode(const std::string& key, const std::string& word) {
 }  // namespace
 
 void UserFreq::Commit(const std::string& key, const std::string& word) {
-  ++counts_[Encode(key, word)];
+  auto& count = counts_[Encode(key, word)];
+  if (count < std::numeric_limits<int>::max()) ++count;
 }
 
 int UserFreq::Count(const std::string& key, const std::string& word) const {
@@ -24,8 +26,8 @@ int UserFreq::Count(const std::string& key, const std::string& word) const {
 int UserFreq::Boost(const std::string& key, const std::string& word) const {
   int count = Count(key, word);
   if (count <= 0) return 0;
-  int boost = params_.first + (count - 1) * params_.inc;
-  return std::min(boost, params_.max);
+  long long boost = params_.first + (count - 1LL) * params_.inc;
+  return static_cast<int>(std::min<long long>(boost, params_.max));
 }
 
 void UserFreq::Load(const std::vector<UserFreqEntry>& entries) {
