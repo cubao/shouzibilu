@@ -57,7 +57,8 @@ void EngineImpl::Commit(const std::string& segments_json) {
   }
   if (!j.is_array()) return;
   for (const auto& seg : j) {
-    if (!seg.contains("key") || !seg.contains("word")) continue;
+    if (!seg.contains("key") || !seg.at("key").is_string() ||
+        !seg.contains("word") || !seg.at("word").is_string()) continue;
     user_freq_.Commit(seg.at("key").get<std::string>(),
                       seg.at("word").get<std::string>());
   }
@@ -68,6 +69,26 @@ void EngineImpl::LearnWord(const std::string& key, const std::string& word) {
     dict_.AddEntry(key, word, 500);
   }
   user_freq_.Commit(key, word);
+}
+
+void EngineImpl::Commit(const MatchCandidate& candidate) {
+  for (const auto& seg : candidate.segments) user_freq_.Commit(seg.first, seg.second);
+}
+
+std::vector<MatchCandidate> EngineImpl::Lookup(const std::string& input,
+                                               bool opens_sentence) const {
+  Matcher matcher(dict_, config_.fuzzy, config_.max_candidates,
+                  config_.segment_penalty,
+                  config_.shuangpin_map.empty() ? nullptr
+                                                : &config_.shuangpin_map,
+                  &user_freq_);
+  auto options = config_.lattice;
+  options.opens_sentence = opens_sentence;
+  if (options.enabled && !bigram_.empty()) {
+    matcher.SetLm(&bigram_, trigram_.empty() ? nullptr : &trigram_,
+                  &options);
+  }
+  return matcher.Match(input);
 }
 
 std::string EngineImpl::Query(const std::string& input) const {
@@ -81,21 +102,10 @@ std::string EngineImpl::Query(const std::string& input) const {
     }
   }
 
-  Matcher matcher(dict_, config_.fuzzy, config_.max_candidates,
-                  config_.segment_penalty,
-                  config_.shuangpin_map.empty() ? nullptr
-                                                : &config_.shuangpin_map,
-                  &user_freq_);
-  if (config_.lattice.enabled && !bigram_.empty()) {
-    matcher.SetLm(&bigram_, trigram_.empty() ? nullptr : &trigram_,
-                  &config_.lattice);
-  }
-  std::vector<MatchCandidate> candidates = matcher.Match(input);
-
   nlohmann::json out;
   out["input"] = input;
   out["candidates"] = nlohmann::json::array();
-  for (const MatchCandidate& c : candidates) {
+  for (const MatchCandidate& c : Lookup(input)) {
     nlohmann::json segs = nlohmann::json::array();
     for (const auto& [key, word] : c.segments) {
       segs.push_back({{"key", key}, {"word", word}});
@@ -121,6 +131,12 @@ std::string EngineImpl::Segment(const std::string& input) const {
     }
   }
 
+  auto result = Split(input);
+  return nlohmann::json{{"input", input}, {"boundaries", result.boundaries},
+                        {"path", result.path}}.dump();
+}
+
+EngineImpl::Preedit EngineImpl::Split(const std::string& input) const {
   Segmentation seg = config_.shuangpin_map.empty()
                          ? SegmentFullPinyin(input)
                          : SegmentShuangpin(input, config_.shuangpin_map);
@@ -142,16 +158,14 @@ std::string EngineImpl::Segment(const std::string& input) const {
     }
   }
 
-  nlohmann::json out;
-  out["input"] = input;
-  out["boundaries"] = nlohmann::json::array();
+  Preedit out;
   for (int i = 0; i <= n; ++i) {
-    if (reach[i]) out["boundaries"].push_back(i);
+    if (reach[i]) out.boundaries.push_back(i);
   }
-  if (!reach[n]) out["boundaries"].push_back(n);
+  if (!reach[n]) out.boundaries.push_back(n);
 
   // 主切分路径（preedit 分词显示用）：贪心最长边，落单字母/ apostrophe 自成一站。
-  nlohmann::json path = nlohmann::json::array();
+  auto& path = out.path;
   path.push_back(0);
   for (int i = 0; i < n;) {
     if (seg.boundary[i]) {  // apostrophe：跳到其后
@@ -169,8 +183,7 @@ std::string EngineImpl::Segment(const std::string& input) const {
       i = best;
     }
   }
-  out["path"] = std::move(path);
-  return out.dump();
+  return out;
 }
 
 }  // namespace naive_pinyin

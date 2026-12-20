@@ -1,0 +1,30 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "shouzibilu"
+version = "0.1.0"
+description = "手自笔录 · a compact modal editor with an offline Chinese input method"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "GPL-3.0-only"
+classifiers = [
+  "Environment :: Console",
+  "Operating System :: POSIX",
+  "Operating System :: MacOS",
+  "Topic :: Text Editors",
+]
+
+[project.scripts]
+szvim = "shouzibilu:main"
+
+[project.urls]
+Repository = "https://github.com/cubao/shouzibilu"
+
+[tool.scikit-build]
+build-dir = "build/python/{wheel_tag}"
+wheel.packages = ["python/shouzibilu"]
+wheel.license-files = ["LICENSE", "NOTICE.md", "third_party/nanobind-LICENSE.txt"]
+sdist.exclude = ["macos", ".nojekyll", ".github", "npm", "wasm/*.wasm", "wasm/*.js", "wasm/*.mjs", "AGENTS.md", "discussion.md", "*.html", "*.js"]
+sdist.include = ["data/naive_pinyin.dict.txt", "data/naive_pinyin.bigram.bin", "wasm/ziranma.json"]

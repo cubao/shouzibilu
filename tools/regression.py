@@ -2,13 +2,13 @@
 """regression.py - 排序质量回归测试集
 
 通过 native CLI 批量查询并断言候选排序，用于：
-  - 词库 blend 前后的质量对比（无回退）
+  - 水杉词典更新前后的质量对比
   - 打分参数(segment_penalty 等)调整时的回归
 
 用法:
   python3 tools/regression.py [--cli build/native/cli]
                               [--dict data/naive_pinyin.dict.txt]
-                              [--config '{}'] [-v]
+                              [--config '{}'] [--lm data/naive_pinyin.bigram.bin] [-v]
 """
 
 import argparse
@@ -25,7 +25,7 @@ CASES = [
     ("nihaoshijie", [("first", "你好世界")], "整句基本"),
     ("zhonghuarenmingongheguo", [("first", "中华人民共和国")], "长词"),
     ("shijie", [("first", "世界"), ("above", ("世界", "使节"))], "高频二字"),
-    ("jinan", [("above", ("济南", "极难"))], "jieba blend 修复目标"),
+    ("jinan", [("above", ("济南", "极难"))], "地名与同音词"),
     ("xian", [("first", "先")], "单字优先于生僻词"),
     ("woxihuan", [("first", "我喜欢")], "常用三字"),
     ("beijing", [("first", "北京")], "地名"),
@@ -60,7 +60,13 @@ LM_CASES = [
     ("zheshiyigehenhaodejiejuefangan",
      [("has", "这是一个很好的解决方案")], "长句备选递补"),
     ("jintiankaihui", [("first", "今天开会")], "开会句"),
-    ("tamenlaileda", [("first", "他们来了大")], "尾字单字"),
+    # dict-v2.1.21 的 da 为 打:815,大:814，两种尾字都要保留。
+    ("tamenlaileda", [("first", "他们来了打"), ("has", "他们来了大")], "尾字单字"),
+    ("zhaiquanma", [("first", "债券吗")], "句末语气词"),
+    ("biaozhuya", [("first", "标注呀")], "句末语气词"),
+    ("wuliji", [("first", "物理机"), ("above", ("物理机", "乌力吉"))], "水杉 mo-0008"),
+    ("chejian", [("above", ("车检", "车件"))], "水杉 mo-0001"),
+    ("huozai", [("above", ("火灾", "或在"))], "水杉 mo-0004"),
     ("zhongguorenminjiefangjun", [("first", "中国人民解放军")], "专名整词"),
 ]
 

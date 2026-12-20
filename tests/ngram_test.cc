@@ -1,6 +1,7 @@
 #include "../naive_pinyin/src/ngram.h"
 
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include "msng_builder.h"
@@ -75,6 +76,8 @@ TEST(ngram, rejects_bad_files) {
   ASSERT(load_fails(std::string("MSNG\x01\0\0", 7)));  // 短于头
 
   const std::string good = BuildTable({{1, 1.0f}, {2, 2.0f}});
+  ASSERT(load_fails(BuildTable({{1, std::numeric_limits<float>::quiet_NaN()}})));
+  ASSERT(load_fails(BuildTable({{1, std::numeric_limits<float>::infinity()}})));
   // 错 magic
   std::string bad_magic = good;
   bad_magic[0] = 'X';

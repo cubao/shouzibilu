@@ -4,12 +4,12 @@
 // crates/engine/src/lattice/decode.rs（其设计参照 libpinyin PinyinLookup2
 // 与 sunpinyin lattice 的公开结构）：
 //   - 逐列扩展，每列按分数剪枝到 beam；
-//   - 每条转移 = 词格边基础分 + bigram_weight × bigram 增量；
+//   - 每条转移 = 词格边基础分 + bigram_weight × 正向 bigram 增量 + 语气词位置分；
 //   - beam 假设只带一词历史，trigram 不进搜索，解出 n-best 后逐条加分
 //     重排（所以要解出比展示更多的路径）；
 //   - 句首前词用 kNgramSentenceStart。
 //
-// 评分量纲：词典 score（0..1000，log10 归一）经 LatticeOptions 线性映射
+// 评分量纲：词典 score（0..1000，自然对数归一）经 LatticeOptions 线性映射
 // 到 ln 域；无 bigram 表时不应进入本文件（Matcher 保持 unigram DP）。
 #pragma once
 

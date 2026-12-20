@@ -1,8 +1,11 @@
+// 词格及语气词评分移植自 metasequoiaime/msime (GPL-3.0)
+// crates/engine/src/lattice/decode.rs @ 48939e0bf2。见 LICENSE。
 #include "lattice.h"
 
 #include <algorithm>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -236,18 +239,29 @@ struct Hyp {
   std::string last_word;       // 供下一转移的 bigram 前词（epsilon 不更新）
 };
 
+// 语气词表里的每个字都是 3 字节的 UTF-8 汉字。
+bool Particle(const std::string& word, const char* chars) {
+  return word.size() == 3 && std::string_view(chars).find(word) != std::string_view::npos;
+}
+
+bool RepeatedInterjection(const std::string& word) {
+  if (word.size() < 6 || word.size() % 3 != 0 ||
+      !Particle(word.substr(0, 3), "啊呃哦嗯呀哇噢唉哎喔诶额谔")) return false;
+  return word.compare(3, word.size() - 3, word, 0, word.size() - 3) == 0;
+}
+
 // 词格边的对数域基础分（decode.rs edge_log_prob）：
 // 单字 = char_span×(s/1000) + char_floor（msime: ln(w)-ln(1e6)）；
-// 多字 = phrase_bonus×音节数 + phrase_span×(s/1000)（msime: ln(w)+20n）。
+// 多字 = phrase_bonus×(音节数−1) + phrase_span×(s/1000)，每词扣一份奖励。
 double EdgeLogProb(const WordEdge& e, const DictEntry& entry,
                    const LatticeOptions& opts) {
   const int n_syl =
       1 + static_cast<int>(std::count(e.key.begin(), e.key.end(), ' '));
-  if (n_syl <= 1) {
+  if (n_syl <= 1 || RepeatedInterjection(entry.word)) {
     return opts.unigram_char_span * (entry.score / 1000.0) +
            opts.unigram_char_floor;
   }
-  return opts.phrase_bonus * n_syl +
+  return opts.phrase_bonus * (n_syl - 1) +
          opts.unigram_phrase_span * (entry.score / 1000.0);
 }
 
@@ -262,29 +276,16 @@ double BigramValue(const NgramTable& table, const std::string& prev,
   return table.Increment(words, 2);
 }
 
-double TrigramValue(const NgramTable& table, const std::string& before,
-                    const std::string& prev, const std::string& next) {
-  if (before.empty()) {
-    const std::string start = kNgramSentenceStart;
-    const std::string words[3] = {start, prev, next};
-    return table.Increment(words, 3);
-  }
-  const std::string words[3] = {before, prev, next};
-  return table.Increment(words, 3);
-}
-
-// trigram 对 n-best 重排（decode.rs rescore_with_trigram）：
-// path += trigram_weight × Σ trigram(w[i-1], w[i], w[i+1])，句首前词补
-// kNgramSentenceStart。单词路径无三元组，分不变。
+// 新版 msime 也统计了 (句首, 句首, 首词)。
 double TrigramRescore(const NgramTable& trigram, const MatchCandidate& path,
                       double weight) {
-  if (path.segments.size() < 2) return path.score;
+  std::string words[3] = {kNgramSentenceStart, kNgramSentenceStart, {}};
   double sum = 0;
-  for (size_t i = 0; i + 1 < path.segments.size(); ++i) {
-    const std::string& before =
-        (i == 0) ? std::string() : path.segments[i - 1].second;
-    sum += TrigramValue(trigram, before, path.segments[i].second,
-                        path.segments[i + 1].second);
+  for (const auto& part : path.segments) {
+    words[2] = part.second;
+    sum += trigram.Increment(words, 3);
+    words[0] = std::move(words[1]);
+    words[1] = std::move(words[2]);
   }
   return path.score + weight * sum;
 }
@@ -340,9 +341,14 @@ std::vector<MatchCandidate> DecodeOnSteps(
                                        opts.max_entries_per_edge);
         for (int t = 0; t < take; ++t) {
           const DictEntry& entry = (*e.entries)[t];
+          if (entry.sentence_excluded && (col != 0 || e.end != n)) continue;
           double s = h.score + EdgeLogProb(e, entry, opts);
-          s += opts.bigram_weight *
-               BigramValue(*bigram, h.last_word, entry.word);
+          // 稀有搭配被裁掉后查表也是 0，不能让它比有记录的搭配更占优。
+          s += opts.bigram_weight * std::max(0.0, BigramValue(*bigram, h.last_word, entry.word));
+          if (e.end == n && !h.last_word.empty() &&
+              Particle(entry.word, "啊呀吧呢吗啦嘛哦哇呗咯喽")) s += 3.0;
+          if (opts.opens_sentence && h.last_word.empty() &&
+              Particle(entry.word, "吧呢吗啦嘛呗咯喽")) s -= 3.0;
           const int boost = matcher.UserBoost(e, entry);
           if (boost > 0) {
             s += opts.personal_weight *

@@ -1,120 +1,131 @@
 # @cubao/naive-pinyin
 
-字母串 → 汉字候选的精简拼音引擎（WebAssembly）。手自笔录项目核心库。
+给一个 `textarea` 加上 Vim 模态编辑和离线中文输入。编辑器与拼音引擎用 C++17 实现，
+编译为 WebAssembly，同一套代码也用于手自笔录的独立终端程序 `szvim` 和 Python 包。
 
-- 全拼 + 双拼（内置自然码码表，任意方案可配）
-- 整句输入：最少段音节切分 + 词格 beam 解码 + bigram 语言模型（可选，
-  N-best 整句 + 词典精确行优先编排；未加载时退回 unigram DP）
-- 模糊音（可配）、动态调频、自造词学习
-- wasm 仅 ~230KB，词表与 bigram 语言模型随包内置（msime 官方词表，
-  大小见 files 列表）
-- 许可：GPL-3.0-only（词格引擎与语言模型移植自 msime，语料中文维基百科
-  CC-BY-SA 4.0，详见仓库 README「数据来源与许可」）
+## 浏览器
+
+```html
+<textarea id="note" rows="12" cols="72"></textarea>
+```
+
+```js
+import { attachVim } from "@cubao/naive-pinyin/browser";
+
+const vim = await attachVim("#note");
+vim.focus();
+```
+
+把系统输入源切到英文。按 `i` 输入 `nihao` 和空格，重复一次，按 Esc。
+依次按 `0vl*` 可选中第一处「你好」并跳到第二处，`n N` 继续搜索。
+插入和搜索时单按 Shift 或 `Ctrl+Space` 切换中英文。Normal 和 Visual 中的命令直接交给编辑器。
+有拼音未上屏时，第一次 Esc 取消拼音，再按 Esc 回到 Normal。
+
+`attachVim` 接受选择器、已挂载的 `textarea`，或 `div`、`section`、`article`、`main` 容器。
+传入容器时会在其中创建一个新文本框。编辑时文本框照常发出可冒泡的 `input` 事件。
+
+```js
+const view = await attachVim(document.querySelector("#container"), {
+  ziranma: true,         // 自然码双拼，默认全拼
+  layout: "qwerty",      // dvorak、dvorak4tzx 或自定义布局表
+  keyMode: "physical",   // 按键位置，也可用 "letter" 按字符
+  punctStyle: "zh",      // "tw" 或 "en"
+  onMode(mode, english) {
+    console.log(mode, english);
+  },
+});
+
+view.textarea.addEventListener("input", () => {
+  console.log(view.textarea.value);
+});
+
+// 组件卸载时
+const learned = view.dumpUser();
+view.destroy();
+```
+
+- `view.getMode()` 返回 `{mode, english, composing}`。`view.sendKey({key: "i"})` 可注入按键。
+- 传 `config: {user_freq: learned}` 恢复学习记录。`config` 也支持 `fuzzy`、`user_words`、
+  `max_candidates` 和 `shuangpin.map`。应用自行决定记录的存储位置。
+- `lm: false` 跳过 bigram。模型缺失或无效时回到 unigram 解码。
+  `vim: false` 保留输入法并关闭模态编辑，`status: false` 隐藏状态行。
+- `mappings` 是动态词表，例如 `{",check": "✅"}`。在文首或空白后输入 `,check` 并按空格即可。
+  `eval:` 开头的值会执行 JavaScript，请只接受可信配置。
+- `destroy()` 释放监听器、浮层和编辑会话，恢复原文本框的样式与位置。容器中新建的文本框会被移除。
+  传入 `engine` 可借用同版本的引擎，调用方负责在所有视图销毁后释放它。
+
+### 静态资源
+
+原生 ES 模块可直接从 HTTP 静态目录导入 `./browser.mjs`，保持包内文件的相对位置。
+打包器如果没有复制 `new URL(..., import.meta.url)` 引用的文件，
+把以下文件放到站点的同一静态目录，并将 `assetsBase` 设为以斜杠结尾的 URL。
+
+| 文件 | 用途 |
+|---|---|
+| `naive_pinyin.wasm` | 编辑器和输入引擎 |
+| `naive_pinyin.dict.txt` | 水杉拼音词典，约 25 MiB |
+| `naive_pinyin.bigram.bin` | 紧凑语言模型，约 6.4 MiB，`lm: false` 时无需加载 |
+| `ziranma.json` | 仅 `ziranma: true` 时加载 |
+
+```js
+const vim = await attachVim("#note", { assetsBase: "/static/ime/" });
+```
 
 ## Node
 
 ```js
-const { createEngine, ziranma } = require("@cubao/naive-pinyin");
-
-const engine = await createEngine({
-  shuangpin: ziranma.shuangpin,          // 双拼；缺省为全拼
-  fuzzy: [["z", "zh"], ["in", "ing"]],   // 模糊音
-  max_candidates: 10,
-});
-
-engine.query("nihkuijx").candidates[0].text;   // => 你好世界
-engine.query("vshwrfmngshego").candidates[0].text; // => 中华人民共和国
-
-// 动态调频：提交候选分段，下次排序提前
-const cand = engine.query("jinan").candidates[0];
-engine.commit(cand.segments);
-
-// 自造词
-engine.learnWord("tang zhi xiong", "唐志雄");
-
-// 持久化：导出叠加层，下次经 config.user_freq 回传
-const saved = engine.dumpUser();
-engine.destroy();
-
-// 音节边界（组词光标）：
-engine.segment("wodedkdp");
-// => { input, boundaries: [0,2,4,6,8], path: [0,2,4,6,8] }
-// boundaries = 音节 DAG 全边界（歧义切分的所有边界都可达）；
-// path = 贪心最长边主切分（preedit 分词显示用）。
-
-// bigram 语言模型（可选）：加载后整句解码质量显著提升
-engine.loadBundledLm();                       // Node：读包内 bigram 表
-// 浏览器：
-//   const bin = await fetch(url_of('naive_pinyin.bigram.bin')).then(r => r.arrayBuffer());
-//   engine.loadLm(new Uint8Array(bin));
-// 失败返回 false，引擎保持无语言模型解码（行为同 0.4.x）。
-```
-
-## 浏览器 IME 编辑器（ime-editor）
-
-包内附 `ime-editor.js`：接管 `<textarea>` 全部键盘输入的完整编辑器——
-物理键/字母双模式（布局表 qwerty/dvorak/dvorak4tzx，可自定义）、
-候选弹窗悬停光标、组词光标学词、动态词（`,date` → 日期）、
-精简 vim（Normal/Insert/Search，operator × motion / text-object）。
-
-```js
 const { createEngine, ziranma, imeEditor } = require("@cubao/naive-pinyin");
-const engine = await createEngine({ shuangpin: ziranma.shuangpin });
-// Engine 实例的方法名与编辑器适配器一一对应
-imeEditor.attach(document.querySelector("textarea"), {
-  getEngine: () => engine,
-  layout: "dvorak4tzx",     // qwerty | dvorak | dvorak4tzx | 自定义表
-  keyMode: "physical",      // physical(e.code+布局表) | letter(e.key)
-  vim: true,
-  mappings: { ",check": "✅",
-              ",date": "eval:return new Date().toLocaleDateString('sv')" },
-});
+
+async function example() {
+  const engine = await createEngine({
+    shuangpin: ziranma.shuangpin,
+    fuzzy: [["z", "zh"], ["in", "ing"]],
+    max_candidates: 10,
+  });
+  engine.loadBundledLm();
+  console.log(engine.query("nihkuijx").candidates[0].text); // 你好世界
+  console.log(engine.segment("wodedkdp").boundaries);      // [0,2,4,6,8]
+  engine.commit(engine.query("jnnj").candidates[0].segments);
+  engine.learnWord("tang zhi xiong", "唐志雄");
+
+  const session = imeEditor.createSession(() => engine);
+  for (const key of "inihk ") {
+    const state = session.step({ key });
+    if (state.text !== undefined) console.log(state.text);
+  }
+  const learned = engine.dumpUser();
+  session.destroy();
+  engine.destroy();
+  return learned;
+}
+example();
 ```
 
-### 触屏虚拟键盘（virtual-keyboard，可选伴侣）
+`query` 的每个候选含 `text`、`consumed`、`score` 和 `segments`。
+`segment` 返回的 `boundaries` 是所有可达切分位置，`path` 用于显示主切分。
+`session.step` 采用 DOM 的 UTF-16 下标，只有正文变化时返回 `text`。
 
-包内附 `virtual-keyboard.js`：页面底部上拉展开的虚拟键盘，键面随布局表渲染，
-按键经 `ime.sendKey` 注入，与物理键盘完全同一管线。
-六排仿真实键盘布局（含 ANSI 错行）：数字/符号顶部两排直按，左缘功能列
-（\`~ Tab ESC Shift Ctrl），Shift/Ctrl 为 sticky 单发，中/EN 专用键切换，
-长按 ←/→ = Home/End，👆 长按 = 放大镜拖动光标；双拼方案下可给字母键标注韵母。
-触屏打开时 textarea 置 readonly 屏蔽系统键盘。
+## 已有引擎与触屏键盘
+
+低层的 `imeEditor.attach(textarea, { getEngine: () => engine })` 需要同版本的 WASM 引擎。
+编辑会话直接借用引擎上下文。仅实现 `query` 和 `segment` 的旧式 JS 适配器需要切换到 `createEngine`。
+`virtual-keyboard.js` 仍可选用。用原生浏览器模块时，在页面中加载包内同名脚本后即可调用
 
 ```js
-const { imeEditor, virtualKeyboard } = require("@cubao/naive-pinyin");
-const ime = imeEditor.attach(document.querySelector("textarea"), { ... });
-const vkb = virtualKeyboard.attach(ime, document.querySelector("textarea"), {
-  coarse: matchMedia("(pointer: coarse)").matches,   // 触屏时才 readonly/自绘光标
-  getShuangpinFinals: () => null,   // 双拼时返回 {键: [韵母]} 则键面标注（可选）
+const keyboard = window.VirtualKeyboard.attach(vim, vim.textarea, {
+  coarse: matchMedia("(pointer: coarse)").matches,
 });
-vkb.setEnabled(true);   // 显示上拉手柄（vkb.refresh() 可在布局/方案变更后重渲键面）
+keyboard.setEnabled(true);
+// 卸载时先 keyboard.destroy()，再 vim.destroy()
 ```
 
-## 浏览器（bundler）
-
-```js
-import { createEngine, ziranma } from "@cubao/naive-pinyin";
-
-const dictUrl = new URL(
-  "@cubao/naive-pinyin/naive_pinyin.dict.txt", import.meta.url);
-const dict = await fetch(dictUrl).then(r => r.arrayBuffer());
-const engine = await createEngine({ shuangpin: ziranma.shuangpin },
-                                  new Uint8Array(dict));
-```
-
-## 说明
-
-- 输入只接受小写字母与 `'`（音节分隔符）；标点、键盘布局、候选 UI
-  都是上层的事，本库只做「字母串 → 候选」。
-- 完整演示：https://district10.github.io/shouzibilu/
-- 源码：https://github.com/district10/shouzibilu
+虚拟键盘使用同一套编辑逻辑，支持粘滞 Shift / Ctrl、中英文切换、长按箭头到行首尾和拖动光标。
 
 ## 许可与署名
 
-- 代码与词表：GPL-3.0-only（见包内 LICENSE）
-- 词表与语言模型来自 [msime 水杉输入法](https://github.com/metasequoiaime/msime)
-  （GPL-3.0；词表上游逐项说明见其
-  `resources/licenses/msime-engine-dictionary-NOTICE.md`；n-gram 语料为
-  中文维基百科，CC-BY-SA 4.0）
-- 词格引擎算法移植自 msime，承 libpinyin/sunpinyin 一脉公开设计；
-  亦受 [librime](https://github.com/rime/librime) 启发
+[手自笔录源码和按键表](https://github.com/cubao/shouzibilu)。
+代码按 GPL-3.0-only 分发，见包内 LICENSE 和 NOTICE.md。
+词库与词格解码来自[水杉输入法](https://github.com/metasequoiaime/msime)和
+[msime-dictionary dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。
+内置语言模型由水杉从中文维基百科贡献者的正文统计而来，保留绝对增量至少 1.0 的条目，
+按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。

@@ -2,11 +2,18 @@
 #
 # 常用命令：
 #   make test    构建并运行 native 单元测试（日常开发主用）
-#   make native  只构建 native 静态库 + 测试
+#   make vim     构建独立终端编辑器 build/native/szvim
+#   make native  构建编辑器 + 测试
 #   make wasm    构建 WebAssembly 产物（需要 emsdk，见 README）
-#   make dict    生成精简词典（需要 ../rime-ice 与 ../rime-essay）
+#   make dict    从水杉官方数据库重建词典
 #   make smoke   node 冒烟测试 wasm 产物
 #   make clean
+
+ifeq ($(shell uname -s),Darwin)
+# 尊重显式指定的 SDK，默认用 xcrun 选出的 macOS SDK。
+SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
+export SDKROOT
+endif
 
 CXX       ?= clang++
 CXXFLAGS  ?= -std=c++17 -O2 -Wall -Wextra -Wpedantic
@@ -15,13 +22,15 @@ EMXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 
 NP_DIR       := naive_pinyin
 THIRD_PARTY  := third_party
-INCLUDES     := -I$(NP_DIR)/include -I$(THIRD_PARTY)
+INCLUDES     := -I$(NP_DIR)/include -I$(THIRD_PARTY) -I$(NP_DIR)/src -Ieditor
 
 BUILD        := build
 NATIVE_DIR   := $(BUILD)/native
 WASM_DIR     := wasm
 
 LIB_SRCS  := $(wildcard $(NP_DIR)/src/*.cc)
+EDITOR_SRCS := $(wildcard editor/*.cc)
+EDITOR_OBJS := $(patsubst editor/%.cc,$(NATIVE_DIR)/editor_%.o,$(EDITOR_SRCS))
 TEST_SRCS := $(wildcard tests/*.cc)
 
 LIB_OBJS  := $(patsubst $(NP_DIR)/src/%.cc,$(NATIVE_DIR)/%.o,$(LIB_SRCS))
@@ -34,14 +43,41 @@ WASM_OUT := $(WASM_DIR)/naive_pinyin.js
 
 # 词典工具（msime 官方词表, 见 tools/build_dict_msime.py 头注）
 DICT_OUT   := data/naive_pinyin.dict.txt
-MSIME_DICT_VER := dict-v2.0.7
+MSIME_DICT_VER := dict-v2.1.21
 MSIME_DL   := https://github.com/metasequoiaime/msime-dictionary/releases/download/$(MSIME_DICT_VER)
 
-.PHONY: all native test wasm smoke dict clean
+.PHONY: all native test wasm smoke dict lm clean distclean regression cli msime-dict-download lm-download npm npm-test npm-publish e2e demo ziranma web-assets
 
 all: native
 
-native: $(RUN_TESTS)
+native: $(RUN_TESTS) vim
+
+# 单文件终端编辑器。内置词表、紧凑 bigram 和自然码，不依赖运行目录。
+.PHONY: vim vim-test vim-dist npm-pack
+VIM := $(NATIVE_DIR)/szvim
+TTY_SRCS := $(wildcard terminal/*.cc)
+TTY_OBJS := $(patsubst terminal/%.cc,$(NATIVE_DIR)/tty_%.o,$(TTY_SRCS))
+
+vim: $(VIM)
+
+VIM_PLATFORM ?= $(shell uname -s | tr A-Z a-z)-$(shell uname -m)
+vim-dist: $(VIM)
+	mkdir -p dist
+	COPYFILE_DISABLE=1 tar -czf dist/szvim-$(VIM_PLATFORM).tar.gz LICENSE NOTICE.md -C $(NATIVE_DIR) szvim
+
+$(NATIVE_DIR)/tty_%.o: terminal/%.cc | $(NATIVE_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
+
+$(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bigram.bin wasm/ziranma.json | $(NATIVE_DIR)
+	$(CXX) -I. -c $< -o $@
+
+$(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+-include $(TTY_OBJS:.o=.d)
+
+vim-test: $(VIM)
+	python3 tests/terminal_test.py $(VIM)
 
 $(NATIVE_DIR):
 	mkdir -p $@
@@ -49,12 +85,15 @@ $(NATIVE_DIR):
 $(NATIVE_DIR)/%.o: $(NP_DIR)/src/%.cc | $(NATIVE_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
 
+$(NATIVE_DIR)/editor_%.o: editor/%.cc | $(NATIVE_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
+
 $(NATIVE_DIR)/test_%.o: tests/%.cc | $(NATIVE_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+-include $(LIB_OBJS:.o=.d) $(EDITOR_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
 
-$(RUN_TESTS): $(LIB_OBJS) $(TEST_OBJS)
+$(RUN_TESTS): $(LIB_OBJS) $(EDITOR_OBJS) $(TEST_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 test: $(RUN_TESTS)
@@ -62,7 +101,7 @@ test: $(RUN_TESTS)
 
 # 排序质量回归（依赖词典与 cli）
 regression: $(CLI) $(DICT_OUT)
-	python3 tools/regression.py --cli $(CLI) --dict $(DICT_OUT) -v
+	python3 tools/regression.py --cli $(CLI) --dict $(DICT_OUT) --lm data/naive_pinyin.bigram.bin -v
 
 cli: $(CLI)
 
@@ -71,39 +110,67 @@ $(CLI): $(LIB_OBJS) tools/cli.cc
 
 # ---- wasm ----
 # 需要 em++ 在 PATH 中：source ../emsdk/emsdk_env.sh
-wasm: $(WASM_OUT)
-	python3 tools/stamp_build.py index.html
-
-$(WASM_OUT): $(LIB_SRCS) $(NP_DIR)/src/*.h $(NP_DIR)/include/naive_pinyin/*.h Makefile
-	$(EMXX) $(EMXXFLAGS) $(INCLUDES) $(LIB_SRCS) -o $@ \
-	  -s EXPORTED_FUNCTIONS='["_np_create","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_malloc","_free"]' \
+WASM_ESM := $(WASM_DIR)/naive_pinyin.mjs
+WASM_OBJS := $(patsubst %.cc,$(BUILD)/em/%.o,$(LIB_SRCS) $(EDITOR_SRCS))
+WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
 	  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","lengthBytesUTF8","stringToUTF8","HEAPU8"]' \
 	  -s MODULARIZE=1 \
 	  -s EXPORT_NAME=createNaivePinyin \
-	  -s ALLOW_MEMORY_GROWTH=1 \
-	  -s ENVIRONMENT=web,node
+	  -s ALLOW_MEMORY_GROWTH=1
+
+wasm: $(WASM_OUT) $(WASM_ESM)
+	python3 tools/stamp_build.py index.html
+
+$(BUILD)/em/%.o: %.cc Makefile
+	@mkdir -p $(@D)
+	$(EMXX) $(EMXXFLAGS) $(INCLUDES) -fexceptions -MMD -MP -c $< -o $@
+
+-include $(WASM_OBJS:.o=.d)
+
+$(WASM_OUT): $(WASM_OBJS)
+	$(EMXX) $(EMXXFLAGS) -fexceptions $^ -o $@ $(WASM_FLAGS) -s ENVIRONMENT=web,node
+
+# 浏览器专用 ESM 胶水不引用 node:fs，和 Pages/Node 共用同一份 wasm。
+$(WASM_ESM): $(WASM_OUT)
+	@mkdir -p $(BUILD)/web
+	$(EMXX) $(EMXXFLAGS) -fexceptions $(WASM_OBJS) -o $(BUILD)/web/naive_pinyin.mjs $(WASM_FLAGS) -s ENVIRONMENT=web -s EXPORT_ES6=1
+	cmp $(BUILD)/web/naive_pinyin.wasm $(WASM_DIR)/naive_pinyin.wasm
+	cp $(BUILD)/web/naive_pinyin.mjs $@
+
+# WebAssembly 已入库，无 emsdk 的环境也可预览和组装 npm 包。
+ifneq ($(shell command -v $(firstword $(EMXX)) 2>/dev/null),)
+web-assets: $(WASM_OUT) $(WASM_ESM)
+else
+web-assets:
+	@test -f $(WASM_OUT) && test -f $(WASM_ESM) && test -f $(WASM_DIR)/naive_pinyin.wasm || \
+	  { echo 'Missing WASM bundle. Install emsdk and run make wasm.' >&2; exit 1; }
+endif
 
 smoke: wasm
 	node wasm/smoke_test.js
 
 # 浏览器端到端冒烟（需 playwright 与本机 Chromium; 缺依赖自动 SKIP）
-e2e:
+e2e: npm
 	node tests/e2e_browser.js
 
 # ---- npm 包 @cubao/naive-pinyin ----
 # 组装 npm/ 目录（产物拷入, 静态文件已在库中）, 发布见 README
 NPM_DIR := npm
 
-npm: $(WASM_OUT) $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
-	cp $(WASM_OUT) $(WASM_DIR)/naive_pinyin.wasm $(NPM_DIR)/
+npm: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
+	cp $(WASM_OUT) $(WASM_ESM) $(WASM_DIR)/naive_pinyin.wasm $(NPM_DIR)/
 	cp $(DICT_OUT) $(NPM_DIR)/naive_pinyin.dict.txt
 	cp data/naive_pinyin.bigram.bin $(NPM_DIR)/
 	cp $(WASM_DIR)/ziranma.json $(NPM_DIR)/
-	cp ime-editor.js virtual-keyboard.js LICENSE $(NPM_DIR)/
+	cp ime-editor.js virtual-keyboard.js LICENSE NOTICE.md $(NPM_DIR)/
 	@echo "npm 包已组装: $(NPM_DIR)/ (发布: make npm-publish)"
 
 npm-test: npm
 	node $(NPM_DIR)/test.js
+
+npm-pack: npm-test
+	mkdir -p dist
+	cd $(NPM_DIR) && npm pack --pack-destination ../dist
 
 # 发布到官方 registry（全局默认是 npmmirror 只读镜像, 禁止发布, 必须显式覆盖;
 # scoped 包默认私有, 需 --access public; ~/.npmrc 的 granular token 已绕过 2FA, 无需 OTP）
@@ -114,7 +181,7 @@ npm-publish: npm
 	cd $(NPM_DIR) && npm publish --access public --registry=$(NPM_REGISTRY)
 
 # 浏览器 demo（index.html 在仓库根, 与 GitHub Pages 同构; no-store 禁缓存)
-demo: $(WASM_OUT) $(DICT_OUT) $(WASM_DIR)/ziranma.json
+demo: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json
 	python3 tools/serve.py 8000
 
 # ---- macOS 输入法（参考 ../squirrel，复用同一 naive_pinyin 核心）----
@@ -125,8 +192,7 @@ demo: $(WASM_OUT) $(DICT_OUT) $(WASM_DIR)/ziranma.json
 #   make macos-dmg      打包 build/macos/Shouzibilu-macos.dmg（同上，对普通用户
 #                       更友好：目标机双击挂载即见 app；目标机安装步骤见
 #                       macos/README.md「安装到其它机器」）
-# 注意：本机构建 native 需先 export SDKROOT=$(xcrun -sdk macosx --show-sdk-path)
-#       （CLT 27.0 SDK 的 tbd 与当前 clang 不兼容）。
+# macOS SDK 默认由上面的 xcrun 选择。
 MACOS_BUILD := $(BUILD)/macos
 APP_NAME    := Shouzibilu
 APP         := $(MACOS_BUILD)/$(APP_NAME).app
@@ -148,12 +214,12 @@ $(MACOS_BUILD)/%.o: macos/Sources/%.mm | $(NATIVE_DIR)
 
 -include $(MACOS_OBJS:.o=.d)
 
-$(MACOS_BIN): $(MACOS_OBJS) $(LIB_OBJS) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
+$(MACOS_BIN): Makefile $(MACOS_OBJS) $(LIB_OBJS) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	$(CXX) $(CXXFLAGS) -fobjc-arc $(MACOS_OBJS) $(LIB_OBJS) -o $@ \
 	  -framework Cocoa -framework InputMethodKit -framework Carbon
 	cp macos/Info.plist $(APP)/Contents/Info.plist
-	cp $(DICT_OUT) $(WASM_DIR)/ziranma.json macos/mappings.json \
+	cp LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json macos/mappings.json \
 	   macos/icon.icns macos/menuicon.pdf data/naive_pinyin.bigram.bin \
 	   $(APP)/Contents/Resources/
 
@@ -191,15 +257,35 @@ macos-install: macos
 	@echo "下一步: 系统设置 > 键盘 > 输入法 中添加/选中「手自笔录」，或运行:"
 	@echo "  '$(IM_INSTALL)/$(APP_NAME).app/Contents/MacOS/$(APP_NAME)' --select-input-source"
 
+# ---- Python 包 ----
+.PHONY: pip pip-test
+PYTHON ?= python3
+pip:
+	uv build --python $(PYTHON)
+
+# 只测试这一次构建的 wheel。按包名或版本从 dist/ 解析会复用同版本旧缓存。
+pip-test:
+	@mkdir -p $(BUILD) dist
+	@set -eu; tmp=$$(mktemp -d "$(BUILD)/pip.XXXXXXXX"); \
+	  trap 'rm -rf "$$tmp"' EXIT; \
+	  uv build --python $(PYTHON) --out-dir "$$tmp"; \
+	  uv venv --python $(PYTHON) "$$tmp/env"; \
+	  uv pip install --no-cache --no-index --offline --python "$$tmp/env/bin/python" "$$tmp"/*.whl; \
+	  "$$tmp/env/bin/python" tests/python_test.py; \
+	  "$$tmp/env/bin/python" -m shouzibilu --help; \
+	  python3 tests/terminal_test.py "$$tmp/env/bin/szvim"; \
+	  cp "$$tmp"/*.whl "$$tmp"/*.tar.gz dist/
+
 # ---- 词典 ----
-dict: $(DICT_OUT)
+# 常规构建只依赖已入库的派生文件，干净 checkout 无需下载 SQLite。
+dict:
+	shasum -a 256 -c tools/msime-dict.sha256
+	python3 tools/build_dict_msime.py --db data/msime-pinyin.db --out $(DICT_OUT)
 
 msime-dict-download:
-	curl -sL -o data/msime-pinyin.db $(MSIME_DL)/msime-pinyin.db
+	curl -fsSL --retry 3 -o data/msime-pinyin.db $(MSIME_DL)/msime-pinyin.db
 	shasum -a 256 -c tools/msime-dict.sha256
 
-$(DICT_OUT): tools/build_dict_msime.py data/msime-pinyin.db
-	python3 tools/build_dict_msime.py --db data/msime-pinyin.db --out $@
 
 # ---- bigram 语言模型（词格整句解码, 见 README「候选引擎 v2」）----
 # data/naive_pinyin.bigram.bin 是已入库的紧凑档（msime 全量表的 |值|>=1.0
@@ -207,16 +293,15 @@ $(DICT_OUT): tools/build_dict_msime.py data/msime-pinyin.db
 #   make lm-download   # 下载 msime 官方 bigram/trigram 全量表到 data/
 #   make lm            # 由全量表重新生成紧凑档
 lm-download:
-	curl -sL -o data/msime-bigram.bin $(MSIME_DL)/msime-bigram.bin
-	curl -sL -o data/msime-trigram.bin $(MSIME_DL)/msime-trigram.bin
+	curl -fsSL --retry 3 -o data/msime-bigram.bin $(MSIME_DL)/msime-bigram.bin
+	curl -fsSL --retry 3 -o data/msime-trigram.bin $(MSIME_DL)/msime-trigram.bin
 	shasum -a 256 -c tools/msime-ngram.sha256
 
-lm: data/naive_pinyin.bigram.bin
-
-data/naive_pinyin.bigram.bin: tools/subset_ngram.py data/msime-bigram.bin
+lm:
+	shasum -a 256 -c tools/msime-ngram.sha256
 	python3 tools/subset_ngram.py \
 	  --input data/msime-bigram.bin \
-	  --output $@ --min-abs 1.0
+	  --output data/naive_pinyin.bigram.bin --min-abs 1.0
 
 # 自然码双拼默认配置（前端作为默认 shuangpin map）
 ziranma: $(WASM_DIR)/ziranma.json
@@ -229,4 +314,4 @@ clean:
 
 # 连 wasm 产物一起清(产物已入库供 GitHub Pages 部署, 日常 clean 不动)
 distclean: clean
-	rm -f $(WASM_OUT) $(WASM_DIR)/naive_pinyin.wasm
+	rm -f $(WASM_OUT) $(WASM_ESM) $(WASM_DIR)/naive_pinyin.wasm

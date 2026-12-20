@@ -52,7 +52,33 @@ function assert(cond, msg) {
          imeEditor.LAYOUTS.dvorak4tzx && imeEditor.DEFAULT_MAPPINGS[",check"],
          "imeEditor 导出可用");
 
+  const { attachVim } = require("./index.js");
+  assert(typeof attachVim === "function", "attachVim 可用");
+  const browser = await import("./browser.mjs");
+  assert(typeof browser.attachVim === "function" && typeof global.ImeEditor === "undefined",
+         "服务端可导入浏览器入口，不修改 Node 全局对象");
+  const editor = imeEditor.createSession(() => engine);
+  let state;
+  for (const key of "inihk ") state = editor.step({ key });
+  assert(state.text === "你好" && state.learned, "WASM 插入及调频");
+  editor.step({ key: "Escape" });
+  editor.step({ key: "0" });
+  state = editor.step({ key: "x" });
+  assert(state.text === "好" && !state.composition, "普通模式不经过拼音");
+  const longText = "中文".repeat(100000);
+  state = editor.step({ text: longText, start: 0, key: "x" });
+  assert(state.text === longText.slice(1), "长文档经堆传递，不占 ccall 栈");
+  editor.destroy();
+  assert(engine.loadBundledLm() && !engine.loadLm(new Uint8Array()),
+         "加载模型后传入空表会回退");
   engine.destroy();
+
+  const entries = Array.from({ length: 4000 }, (_, i) =>
+    ({ pinyin: "ni hao", word: "词" + i, count: i + 1 }));
+  const restored = await createEngine({ user_freq: entries },
+    new TextEncoder().encode("ni hao\t你好:800\n"));
+  assert(restored.dumpUser().length === entries.length, "支持大于调用栈的学习数据");
+  restored.destroy();
   console.log("----\nnpm package test: OK");
 })().catch(e => {
   console.error("FAILED:", e.message);

@@ -44,7 +44,7 @@ declare module "@cubao/naive-pinyin" {
   export class Engine {
     static create(
       config?: EngineConfig,
-      dictData?: Uint8Array
+      dictData?: Uint8Array | ArrayBuffer
     ): Promise<Engine>;
     query(input: string): QueryResult;
     segment(input: string): SegmentResult;
@@ -53,7 +53,7 @@ declare module "@cubao/naive-pinyin" {
     dumpUser(): UserFreqEntry[];
     /** 加载 bigram 语言模型（MSNG v1 表，可选）；失败返回 false 并保持
      *  无语言模型的 unigram 解码。 */
-    loadLm(data: Uint8Array): boolean;
+    loadLm(data: Uint8Array | ArrayBuffer): boolean;
     /** Node 快捷方式：加载包内 naive_pinyin.bigram.bin。 */
     loadBundledLm(): boolean;
     destroy(): void;
@@ -62,7 +62,7 @@ declare module "@cubao/naive-pinyin" {
   export const ziranma: { shuangpin: { map: Record<string, string> } };
   export function createEngine(
     config?: EngineConfig,
-    dictData?: Uint8Array
+    dictData?: Uint8Array | ArrayBuffer
   ): Promise<Engine>;
 
   // 浏览器 IME 编辑器（ime-editor.js）：textarea 全键盘接管 + 候选弹窗
@@ -73,9 +73,30 @@ declare module "@cubao/naive-pinyin" {
     shiftKey?: boolean;
     ctrlKey?: boolean;
   }
+  export type Mode = "NORMAL" | "INSERT" | "VISUAL" | "SEARCH";
+  export interface VimOptions {
+    engine?: Engine;
+    config?: EngineConfig;
+    assetsBase?: string | URL;
+    ziranma?: boolean;
+    lm?: boolean;
+    status?: boolean;
+    vim?: boolean;
+    layout?: string | Record<string, [string, string]>;
+    keyMode?: "physical" | "letter";
+    punctStyle?: "zh" | "tw" | "en";
+    pagingKeys?: string | null;
+    mappings?: Record<string, string>;
+    indent?: string;
+    onLearn?: () => void;
+    onMode?: (mode: Mode, english: boolean) => void;
+  }
+  export function attachVim(target: HTMLElement | string,
+    options?: VimOptions): Promise<ImeEditorInstance & { textarea: HTMLTextAreaElement; dumpUser(): UserFreqEntry[] }>;
   export interface ImeEditorInstance {
     setOption(o: Record<string, unknown>): void;
-    getMode(): { mode: string; english: boolean; composing: boolean };
+    onModeChange(fn: (mode: Mode, english: boolean) => void): () => void;
+    getMode(): { mode: Mode; english: boolean; composing: boolean };
     focus(): void;
     // 程序注入按键（触屏虚拟键盘走这里）：与物理键盘同一管线
     sendKey(d: ImeKeyDesc): void;
@@ -84,8 +105,45 @@ declare module "@cubao/naive-pinyin" {
     getCaretPixel(markerCh?: string): { x: number; y: number; width: number; lineHeight: number };
     destroy(): void;
   }
+  export interface EditorEvent {
+    key?: string;
+    paste?: string;
+    text?: string;
+    start?: number;
+    end?: number;
+    backwards?: boolean;
+    cancel?: boolean;
+    options?: Pick<VimOptions, "vim" | "punctStyle" | "pagingKeys" | "indent" | "mappings">;
+  }
+  export interface EditorState {
+    mode: Mode;
+    english: boolean;
+    /** Only sent when the command changed the text. Positions count UTF-16 units. */
+    text?: string;
+    cursor: number;
+    start: number;
+    end: number;
+    backwards: boolean;
+    composition: string;
+    caret: number;
+    path: number[];
+    page: number;
+    pages: number;
+    items: string[];
+    mappingKeys: string[];
+    search: string;
+    reverse: boolean;
+    highlight: string;
+    learned: boolean;
+  }
+  export interface EditorSession {
+    step(event: EditorEvent): EditorState;
+    destroy(): void;
+  }
   export interface ImeEditorApi {
-    attach(textarea: HTMLTextAreaElement, opts: Record<string, unknown>): ImeEditorInstance;
+    createSession(getEngine: () => Engine): EditorSession;
+    attach(textarea: HTMLTextAreaElement,
+      opts: VimOptions & { getEngine: () => Engine; touchCaret?: boolean }): ImeEditorInstance;
     LAYOUTS: Record<string, Record<string, [string, string]>>;
     DEFAULT_MAPPINGS: Record<string, string>;
   }

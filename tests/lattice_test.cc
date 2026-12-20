@@ -6,6 +6,8 @@
 #include "../naive_pinyin/src/matcher.h"
 #include "../naive_pinyin/src/ngram.h"
 
+#include <naive_pinyin/c_api.h>
+
 #include <cstring>
 #include <string>
 #include <vector>
@@ -27,7 +29,6 @@ namespace {
 
 Dict& GetDict() {
   static Dict dict = [] {
-    // 注意：shi jie 故意不设词条，测纯词格排序（见 bigram_flips_ranking）。
     const char* text = R"(
 ni	你:920,尼:800
 hao	好:880,号:850
@@ -225,4 +226,52 @@ TEST(lattice, lattice_options_parse_from_config) {
   ASSERT(cfg.lattice.bigram_weight == 1.5);
   Config off = Config::FromJson(R"({"lattice": false})");
   ASSERT(!off.lattice.enabled);
+}
+
+TEST(lattice, prefix_consumes_only_its_own_keys) {
+  auto paths = MatchLm(GetDict(), "nihao", BuildTable({{HashPair("你", "好"), 1.0f}}));
+  for (const auto& c : paths) {
+    if (c.text == "你") {
+      ASSERT_EQ(c.consumed, 2);
+      return;
+    }
+  }
+  ASSERT(false);
+}
+
+TEST(lattice, exclusion_keeps_direct_rows_and_unigram) {
+  Dict dict;
+  std::string data = "ni hao\t甲乙:980!,丙丁:700\nma\t吗:820\n";
+  ASSERT(dict.Load(data.data(), data.size()));
+  auto lm = BuildTable({{HashPair("甲乙", "吗"), 3.0f}});
+  ASSERT_EQ(MatchLm(dict, "nihao", lm)[0].text, "甲乙");
+  auto assembled = MatchLm(dict, "nihaoma", lm);
+  ASSERT_EQ(assembled[0].text, "丙丁吗");
+  ASSERT(!Contains(assembled, "甲乙吗"));
+  ASSERT_EQ(Matcher(dict, {}, 10, 1100).Match("nihaoma")[0].text, "甲乙吗");
+}
+
+TEST(lattice, particle_position_and_negative_bigram) {
+  Dict dict;
+  std::string data = "ba\t吧:850,爸:840\nhao\t好:920\nma\t马:850,吗:800\n";
+  ASSERT(dict.Load(data.data(), data.size()));
+  auto lm = BuildTable({{HashPair("吧", "好"), -3.0f}});
+  ASSERT_EQ(MatchLm(dict, "bahao", lm)[0].text, "吧好");
+  LatticeOptions opts;
+  opts.opens_sentence = true;
+  ASSERT_EQ(MatchLm(dict, "bahao", lm, "", &opts)[0].text, "爸好");
+  ASSERT_EQ(MatchLm(dict, "haoma", lm)[0].text, "好吗");
+}
+
+TEST(lattice, invalid_reload_clears_model_through_c_api) {
+  void* context = np_create("{}");
+  const char* dict = "shi\t世:900,是:950\njie\t界:870,节:860\n";
+  ASSERT(np_load_dict(context, dict, std::strlen(dict)));
+  const std::string before = np_query(context, "shijie");
+  const auto lm = BuildTable({{HashPair("世", "界"), 3.0f}});
+  ASSERT(np_load_lm(context, lm.data(), lm.size()));
+  ASSERT(before != np_query(context, "shijie"));
+  ASSERT(!np_load_lm(context, nullptr, 0));
+  ASSERT_EQ(before, std::string(np_query(context, "shijie")));
+  np_destroy(context);
 }

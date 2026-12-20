@@ -10,6 +10,7 @@
 //   E2E_PLAYWRIGHT  playwright 所在 node_modules 路径（默认尝试全局 require）
 //   E2E_CHROMIUM    Chromium 可执行文件路径（默认 ~/Library/Caches/ms-playwright 下探测）
 //   E2E_PORT        静态服务端口（默认 8971，由脚本自起）
+//   E2E_PACKAGE     已解包 npm 目录的站内 URL（默认 /npm/）
 
 const fs = require("fs");
 const path = require("path");
@@ -32,6 +33,11 @@ function findChromium() {
     for (const dir of fs.readdirSync(base).sort().reverse()) {
       const p = path.join(base, dir, "chrome-mac/Chromium.app/Contents/MacOS/Chromium");
       if (fs.existsSync(p)) return p;
+      const binary = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+      for (const folder of ["chrome-mac-arm64", "chrome-mac-x64"]) {
+        const candidate = path.join(base, dir, folder, binary);
+        if (fs.existsSync(candidate)) return candidate;
+      }
     }
   } catch (e) { /* fall through */ }
   return null;
@@ -55,8 +61,8 @@ function check(name, cond, extra = "") {
 const PORT = process.env.E2E_PORT || 8971;
 
 (async () => {
-  const chromiumPath = findChromium();
-  if (!chromiumPath) {
+  const chromiumPath = findChromium() || chromium.executablePath();
+  if (!chromiumPath || !fs.existsSync(chromiumPath)) {
     console.log("SKIP: 找不到本机 Chromium（设 E2E_CHROMIUM）");
     process.exit(0);
   }
@@ -65,6 +71,7 @@ const PORT = process.env.E2E_PORT || 8971;
   const repoRoot = path.join(__dirname, "..");
   const server = spawn("python3", [path.join(repoRoot, "tools/serve.py"), String(PORT)],
                        { stdio: "ignore" });
+  process.once("exit", () => server.kill());
   await new Promise((r) => setTimeout(r, 800));
 
   const env = Object.assign({}, process.env);
@@ -558,6 +565,37 @@ const PORT = process.env.E2E_PORT || 8971;
   check("block 光标是 difference 混合、无文本重绘",
         blend.bm === "difference" && blend.text === "");
 
+  // Visual: UTF-16 与码点边界、反选、字面搜索及按键隔离
+  await setDoc("😀中.* a 😀中.*", 0);
+  await page.keyboard.type("vlll");
+  check("vlll 选中完整字符", await badge() === "VISUAL" &&
+    await page.evaluate(() => {
+      const t = document.getElementById("editor");
+      return t.value.slice(t.selectionStart, t.selectionEnd) === "😀中.*";
+    }));
+  await page.keyboard.press("Shift+Digit8");
+  check("Visual * 按字面跳到下一处", await badge() === "NORMAL" &&
+        await curPos() === 8 && await hlCount() === 2, String(await curPos()));
+  await page.keyboard.type("n");
+  check("n 绕回第一个选区", await curPos() === 0);
+  await page.keyboard.press("Shift+n");
+  check("N 回到第二个选区", await curPos() === 8);
+  await page.keyboard.type("lvh");
+  await page.keyboard.press("Shift+Digit8");
+  check("反选后 *", await curPos() === 0 && await hlCount() === 2);
+  await page.keyboard.press("Shift");
+  await page.keyboard.type("lr");
+  await page.keyboard.press("Shift+z");
+  check("Normal 替换走字面量，Shift 不切换语言", await value() === "😀Z.* a 😀中.*" && !(await popupVisible()), await value());
+  await page.keyboard.type("i");
+  check("i 仍为中文", await badge() === "中");
+  await page.keyboard.press("Shift+z");
+  check("Shift+字母不切换", await badge() === "中" && (await value()).startsWith("😀ZZ"), await value());
+  await page.keyboard.press("Control+Space");
+  check("Ctrl+Space 切 EN", await badge() === "EN");
+  await page.keyboard.press("Shift");
+  await page.keyboard.press("Escape");
+
   // ---------- 12.5 虚拟键盘（桌面“开”档，合成 pointer 事件=点按）----------
   await page.selectOption("#layout", "qwerty");
   await page.selectOption("#vkb", "on");
@@ -771,6 +809,71 @@ const PORT = process.env.E2E_PORT || 8971;
   check("重置后立即持久化", await page.evaluate(() =>
     localStorage.getItem("shouzibilu.content").includes("手自笔录")));
 
+  // 包入口直接在空白页使用，不能依赖 demo 的全局变量、CSS 或引擎。
+  const pkg = process.env.E2E_PACKAGE || "/npm/";
+  await page.goto("http://localhost:" + PORT + pkg);
+  await page.setContent('<main><textarea id="source" style="color: blue"></textarea></main><div id="mount"></div>');
+  await page.evaluate(async () => {
+    const { attachVim } = await import("./browser.mjs");
+    window.installVim = attachVim;
+    window.changes = 0;
+    document.querySelector("main").addEventListener("input", () => window.changes++);
+    window.attached = await attachVim("#source");
+    window.attached.focus();
+  });
+  await page.keyboard.type("inihao ");
+  check("npm 浏览器入口全拼", await page.inputValue("#source") === "你好" &&
+        await page.textContent(".ime-status") === "INSERT · 中");
+  check("npm input 事件和学习数据", await page.evaluate(() =>
+    window.changes === 1 && window.attached.dumpUser().some(item => item.word === "你好")));
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("0x");
+  check("npm 普通模式 x", await page.inputValue("#source") === "好");
+  check("npm destroy 恢复 DOM、样式，重复调用安全", await page.evaluate(() => {
+    window.attached.destroy();
+    window.attached.destroy();
+    return document.querySelector("main > textarea").getAttribute("style") === "color: blue" &&
+      !document.querySelector(".ime-wrap,.ime-popup,.ime-status");
+  }));
+  await page.click("#source");
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  check("npm 解绑后恢复原生输入", await page.inputValue("#source") === "好x");
+  // The app bundle and static assets live at different paths. Requiring
+  // the requested URL catches a second fetch relative to the JS module.
+  const assetRequests = [];
+  await page.route("**/static-assets/*", route => {
+    const name = new URL(route.request().url()).pathname.split("/").pop();
+    assetRequests.push(name);
+    if (name === "naive_pinyin.bigram.bin") return route.abort();
+    return route.continue({url: new URL(pkg + name, page.url()).href});
+  });
+  await page.evaluate(async () => {
+    window.attached = await window.installVim(document.getElementById("mount"), { ziranma: true, assetsBase: "/static-assets/" });
+    window.attached.focus();
+  });
+  await page.keyboard.type("inihk");
+  await page.locator(".ime-cand").first().click();
+  check("npm 容器挂载、无 LM 双拼点选", await page.inputValue("#mount textarea") === "你好");
+  check("npm 跨目录加载静态资源和 WASM",
+        ["naive_pinyin.wasm", "naive_pinyin.dict.txt", "naive_pinyin.bigram.bin", "ziranma.json"]
+          .every(name => assetRequests.includes(name)), assetRequests.join(","));
+  await page.evaluate(() => window.attached.destroy());
+  check("npm 容器清理", await page.locator("#mount textarea").count() === 0);
+
+  check("npm 回调初始化失败时清理 DOM", await page.evaluate(async () => {
+    try {
+      await window.installVim("#source", {
+        lm: false,
+        onMode() { throw Error("test initialization error"); },
+      });
+      return false;
+    } catch (e) {
+      return e.message === "test initialization error" &&
+        !!document.querySelector("main > textarea") &&
+        !document.querySelector(".ime-wrap,.ime-popup,.ime-status");
+    }
+  }));
   await browser.close();
   server.kill();
   console.log("----");

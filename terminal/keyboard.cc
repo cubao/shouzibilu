@@ -1,0 +1,193 @@
+// GPL-3.0. Legacy VT input and the kitty keyboard protocol.
+// https://sw.kovidgoyal.net/kitty/keyboard-protocol/
+#include "keyboard.h"
+
+#include <poll.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <charconv>
+#include <utility>
+
+#include "utf8.h"
+
+namespace szvim {
+namespace {
+std::string_view Take(std::string_view& s, char separator) {
+  auto i = s.find(separator);
+  auto head = s.substr(0, i);
+  s = i == s.npos ? std::string_view{} : s.substr(i + 1);
+  return head;
+}
+
+int Number(std::string_view s, int fallback = 0) {
+  if (s.empty()) return fallback;
+  int n = 0;
+  auto r = std::from_chars(s.data(), s.data() + s.size(), n);
+  return r.ec == std::errc{} && n >= 0 ? n : fallback;
+}
+
+std::string Key(int code, int mods = 0) {
+  if (mods & (2 | 8 | 16 | 32)) return {};  // Alt/Super/... are not text.
+  if (mods & 4) {
+    if (code == 'c' || code == '[') return "Escape";
+    if (code == ' ' || code == '@') return "Ctrl+Space";
+    return {};
+  }
+  switch (code) {
+    case 0: return "Ctrl+Space";
+    case 3:
+    case 27: return "Escape";
+    case 8:
+    case 127: return "Backspace";
+    case 9: return "Tab";
+    case 10:
+    case 13: return "Enter";
+  }
+  if (code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xf8ff)) return {};
+  return Encode(Text(1, static_cast<char32_t>(code)));
+}
+}  // namespace
+
+int Keyboard::Byte(int timeout) {
+  if (!pending_.empty()) {
+    int ch = pending_.front();
+    pending_.pop_front();
+    return ch;
+  }
+  pollfd fd{STDIN_FILENO, POLLIN, 0};
+  int ready = poll(&fd, 1, timeout);
+  if (!ready || (ready < 0 && errno == EINTR)) return -2;
+  unsigned char ch;
+  return ready > 0 && read(STDIN_FILENO, &ch, 1) == 1 ? ch : -1;
+}
+
+Event Keyboard::Csi(const std::string& params, char final) {
+  std::string_view parts(params);
+  auto codes = Take(parts, ';');
+  auto modifiers = Take(parts, ';');
+  int code = Number(Take(codes, ':'));
+  int mods = Number(Take(modifiers, ':'), 1) - 1;
+  int action = Number(modifiers, 1);  // 1 press, 2 repeat, 3 release
+  if (final == 'u' && (code == 57441 || code == 57447)) {
+    if (action == 3) return {std::exchange(shift_, 0) == code ? "Shift" : "", {}};
+    if (action == 1) shift_ = !shift_ && !(mods & 62) ? code : 0;
+    return {};
+  }
+  if (action == 3) return {};
+  shift_ = 0;
+  if (final == 'u') {
+    if (!code) return {};
+    if (mods & 4) return {Key(code, mods), {}};
+    int shifted = Number(Take(codes, ':'));
+    int text = Number(Take(parts, ':'));
+    if (text)
+      code = text;
+    else if (mods & 1) {
+      if (shifted)
+        code = shifted;
+      else if (code >= 'a' && code <= 'z')
+        code -= 'a' - 'A';
+    }
+    return {Key(code, mods), {}};
+  }
+  if (final == '~' && code == 200) {
+    pasting_ = true;
+    return ReadPaste();
+  }
+  if (final == '~') {
+    switch (code) {
+      case 1:
+      case 7: return {"Home", {}};
+      case 4:
+      case 8: return {"End", {}};
+      case 3: return {"Delete", {}};
+      case 5: return {"PageUp", {}};
+      case 6: return {"PageDown", {}};
+    }
+  }
+  switch (final) {
+    case 'A': return {"ArrowUp", {}};
+    case 'B': return {"ArrowDown", {}};
+    case 'C': return {"ArrowRight", {}};
+    case 'D': return {"ArrowLeft", {}};
+    case 'H': return {"Home", {}};
+    case 'F': return {"End", {}};
+  }
+  return {};
+}
+
+Event Keyboard::Escape() {
+  int next = Byte(30);
+  if (next == 'O') {
+    // SS3 is ambiguous with a quick Esc, O (open a line above).
+    // Consume only known SS3 sequences, replay the rest as ordinary keys.
+    int b = Byte(30);
+    if (b >= 0 && std::string_view("ABCDHFPQRS").find(char(b)) != std::string_view::npos)
+      return Csi({}, static_cast<char>(b));
+    if (b >= 0) pending_.push_front(b);
+  }
+  if (next != '[') {
+    if (next >= 0) pending_.push_front(next);
+    return {"Escape", {}};
+  }
+  std::string params;
+  while (params.size() < 128) {
+    int b = Byte(50);
+    if (b < 0) {
+      pending_.push_front(next);
+      return {"Escape", {}};
+    }
+    if (b >= 0x40 && b <= 0x7e) return Csi(params, static_cast<char>(b));
+    params += static_cast<char>(b);
+  }
+  return {};
+}
+
+// A pause or SIGWINCH inside a bracketed paste must never turn its
+// remaining bytes into Normal-mode commands.
+Event Keyboard::ReadPaste() {
+  constexpr std::string_view end = "\033[201~";
+  for (;;) {
+    int b = Byte();
+    if (b == -1) return {"EOF", {}};
+    if (b < 0) return {};
+    paste_ += static_cast<char>(b);
+    if (paste_.size() >= end.size() && !paste_.compare(paste_.size() - end.size(), end.size(), end))
+      break;
+  }
+  pasting_ = false;
+  std::string data = std::exchange(paste_, {});
+  data.resize(data.size() - end.size());
+  std::string normalized;
+  for (size_t i = 0; i < data.size(); ++i) {
+    if (data[i] == '\r') {
+      if (i + 1 < data.size() && data[i + 1] == '\n') ++i;
+      normalized += '\n';
+    } else if (data[i] != 0)
+      normalized += data[i];
+  }
+  return {"Paste", std::move(normalized)};
+}
+
+Event Keyboard::Read() {
+  if (pasting_) return ReadPaste();
+  int ch = Byte();
+  if (ch == -1) return {"EOF", {}};
+  if (ch < 0) return {};
+  if (ch == 27) return Escape();
+  shift_ = 0;
+  if (ch < 128) return {Key(ch), {}};
+  if (ch < 0xc2 || ch > 0xf4) return {};
+  std::string utf8(1, static_cast<char>(ch));
+  for (int i = ch < 0xe0 ? 1 : ch < 0xf0 ? 2 : 3; i > 0; --i) {
+    int b = Byte(100);
+    if (b < 0x80 || b > 0xbf) {
+      if (b >= 0) pending_.push_front(b);
+      return {};
+    }
+    utf8 += static_cast<char>(b);
+  }
+  return {utf8, {}};
+}
+}  // namespace szvim
