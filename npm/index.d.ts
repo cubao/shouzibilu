@@ -73,8 +73,12 @@ declare module "@cubao/naive-pinyin" {
     shiftKey?: boolean;
     ctrlKey?: boolean;
   }
-  export type Mode = "NORMAL" | "INSERT" | "VISUAL" | "SEARCH";
-  export interface VimOptions {
+  export type Mode = "NORMAL" | "INSERT" | "VISUAL" | "VISUAL LINE" | "VISUAL BLOCK" | "SEARCH" | "COMMAND";
+  export interface EditorSettings {
+    lineNumbers: boolean;
+    expandTab: boolean;
+  }
+  export interface VimOptions extends Partial<EditorSettings> {
     engine?: Engine;
     config?: EngineConfig;
     assetsBase?: string | URL;
@@ -87,7 +91,7 @@ declare module "@cubao/naive-pinyin" {
     punctStyle?: "zh" | "tw" | "en";
     pagingKeys?: string | null;
     mappings?: Record<string, string>;
-    indent?: string;
+    onSettings?: (settings: EditorSettings) => void;
     onLearn?: () => void;
     onMode?: (mode: Mode, english: boolean) => void;
   }
@@ -96,6 +100,8 @@ declare module "@cubao/naive-pinyin" {
   export interface ImeEditorInstance {
     setOption(o: Record<string, unknown>): void;
     onModeChange(fn: (mode: Mode, english: boolean) => void): () => void;
+    getSettings(): EditorSettings;
+    getSelectionRanges(): [number, number][];
     getMode(): { mode: Mode; english: boolean; composing: boolean };
     focus(): void;
     // 程序注入按键（触屏虚拟键盘走这里）：与物理键盘同一管线
@@ -113,9 +119,9 @@ declare module "@cubao/naive-pinyin" {
     end?: number;
     backwards?: boolean;
     cancel?: boolean;
-    options?: Pick<VimOptions, "vim" | "punctStyle" | "pagingKeys" | "indent" | "mappings">;
+    options?: Pick<VimOptions, "vim" | "punctStyle" | "pagingKeys" | "lineNumbers" | "expandTab" | "mappings">;
   }
-  export interface EditorState {
+  export interface EditorState extends EditorSettings {
     mode: Mode;
     english: boolean;
     /** Only sent when the command changed the text. Positions count UTF-16 units. */
@@ -124,6 +130,12 @@ declare module "@cubao/naive-pinyin" {
     start: number;
     end: number;
     backwards: boolean;
+    /** Half-open UTF-16 offsets, one per row for a visual block. */
+    ranges: [number, number][];
+    /** Unselected cells inside tabs at the left/right of specific block rows. */
+    tabEdges?: Record<number, [number, number]>;
+    command: string;
+    message: string;
     composition: string;
     caret: number;
     path: number[];

@@ -13,6 +13,7 @@ ifeq ($(shell uname -s),Darwin)
 # 尊重显式指定的 SDK，默认用 xcrun 选出的 macOS SDK。
 SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
 export SDKROOT
+VIM_LIBS ?= -framework CoreGraphics
 endif
 
 CXX       ?= clang++
@@ -72,7 +73,7 @@ $(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bi
 	$(CXX) -I. -c $< -o $@
 
 $(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS)
-	$(CXX) $(CXXFLAGS) $^ -o $@
+	$(CXX) $(CXXFLAGS) $^ $(VIM_LIBS) -o $@
 
 -include $(TTY_OBJS:.o=.d)
 

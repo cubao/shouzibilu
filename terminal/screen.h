@@ -7,9 +7,10 @@
 namespace szvim {
 class Screen {
  public:
-  void Draw(const Editor& editor, const Document& file, View command, View message);
+  void Draw(const Editor& editor, const Document& file, View message);
 
  private:
   size_t top_ = 0, left_ = 0;
+  size_t gutter_ = 0, revision_ = 0;
 };
 }  // namespace szvim

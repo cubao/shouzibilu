@@ -1,10 +1,12 @@
 """Run the actual installed or standalone szvim under a pseudo-terminal."""
 
+import fcntl
 import os
 from pathlib import Path
 import pty
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,8 +18,9 @@ esc = b"\x1b"
 shift = b"\x1b[57441;2:1u\x1b[57441;1:3u"
 
 
-def edit(args, keys, expected=(), after_load=None, env=None):
+def edit(args, keys, expected=(), after_load=None, env=None, size=(24, 80)):
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
     before = termios.tcgetattr(slave)
     proc = subprocess.Popen(
         [exe, *args], stdin=slave, stdout=slave, stderr=slave, env=env
@@ -41,9 +44,11 @@ def edit(args, keys, expected=(), after_load=None, env=None):
         after = termios.tcgetattr(slave)
         # Darwin sets the transient PENDIN bit when ICANON is re-enabled.
         after[3] &= ~getattr(termios, "PENDIN", 0)
+        assert b"\x1b[?1004h" in output and b"\x1b[?1004l" in output
         assert b"\x1b[<u" in output and after == before, (output[-65:], before, after)
         for s in expected:
             assert s.encode() in output, (s, output[-600:])
+        return bytes(output)
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -71,6 +76,63 @@ with tempfile.TemporaryDirectory() as tmp:
         ["VISUAL", "你好"],
     )
     assert path.read_text() == "你好vimAZ好\n", path.read_bytes()
+
+    # Modifier releases (left and right Control), chords, legacy F2 and NUL.
+    ctrl_down = b"\x1b[57442;5:1u"
+    ctrl_up = b"\x1b[57442;1:3u"
+    ctrl = ctrl_down + ctrl_up
+    right_ctrl = b"\x1b[57448;5u\x1b[57448;1:3u"
+    ctrl_space = ctrl_down + b"\x1b[32;5u\x1b[32;5:3u" + ctrl_up
+    ctrl_v = ctrl_down + b"\x1b[118;5u\x1b[118;5:2u\x1b[118;5:3u" + ctrl_up
+    lost_focus = ctrl_down + b"\x1b[O\x1b[I" + ctrl_up
+    path.write_bytes(b"")
+    edit(
+        [path],
+        ctrl
+        + b"i\x00"
+        + ctrl_space
+        + lost_focus
+        + b"nihao "
+        + ctrl
+        + b"vim"
+        + right_ctrl
+        + b"nihao \x1bOQmake\x1b[12~nihao \x1b:wq\r",
+        ["EN", "中"],
+    )
+    assert path.read_text() == "你好vim你好make你好", path.read_bytes()
+
+    path.write_bytes(b"abc\n123\nXYZ\n")
+    edit(
+        [path],
+        b"Vjduggl" + ctrl_v + b"jjI" + b"nihao " + esc + b"gg\x16jjx:wq\r",
+        ["VISUAL LINE", "VISUAL BLOCK", "你好"],
+    )
+    assert path.read_text() == "你好bc\n你好23\n你好YZ\n", path.read_bytes()
+
+    path.write_bytes(b"abcd\n\tZ\n1234\n")
+    edit([path], b"l\x16jjduggl\x16jjd:wq\r", ["VISUAL BLOCK"])
+    assert path.read_bytes() == b"acd\n   Z\n134\n"
+
+    # Absolute popup coordinates, first below the caret, then above the last line.
+    path.write_bytes(b"x\n" * 8)
+    screen = edit(
+        [path],
+        b"ini" + esc + esc + b"GAni" + esc + esc + b":set nu!\r:set\r:q\r",
+        ["nonumber expandtab ts=4 sw=4"],
+        size=(9, 100),
+    )
+    assert b"\x1b[1;3H\x1b[?25h" in screen
+    assert b"\x1b[2;3H\x1b[0;30;46mni|" in screen
+    assert b"\x1b[5;4H\x1b[0;30;46mni|" in screen
+    assert b"\x1b[7;1H\x1b[?25h" in screen
+    assert b"Ctrl+Space" not in screen
+
+    recipe = Path("Makefile")
+    recipe.write_bytes(b"test:\n")
+    edit(["--english", recipe], b":set noet\ro\techo hi\x1b:wq\r")
+    assert recipe.read_bytes() == b"test:\n\techo hi\n"
+    edit(["--english", recipe], b"Go12\tX\x1b:wq\r")
+    assert recipe.read_bytes() == b"test:\n\techo hi\n12  X\n"
 
     # Bracketed paste bypasses pinyin; punctuation in a visual search is literal.
     path.write_bytes("文.*文.*\r\n末行\r\n".encode())
@@ -106,5 +168,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.read_bytes() == b"a2"
 
 print(
-    "OK: standalone editor, keyboard protocols, visual search, save/quit, terminal restore"
+    "OK: standalone editor, modifier taps, line/block selections, popup placement, tabs, save/quit, terminal restore"
 )

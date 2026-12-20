@@ -20,16 +20,17 @@ namespace szvim {
 namespace {
 constexpr auto help = R"(szvim [--english] [--ziranma] [--no-lm] [--] [file]
   UTF-8 text, built-in full pinyin (or --ziranma double pinyin).
-  i/a/I/A/o/O insert, Esc cancel/normal, Shift tap or Ctrl+Space toggle.
-  v select, * search selection, / ? search, n N repeat, u undo.
+  i/a/I/A/o/O insert, Esc cancel/normal, tap Control or Shift (F2 on legacy terminals).
+  v character, V line, Ctrl+V block, * search selection, / ? search, n N repeat, u undo.
+  :set nu! toggle line numbers, :set noet / :set et literal Tab / spaces (ts=sw=4).
   :w [file] save, :q quit, :wq save & quit, :q! discard.
   GPL-3.0. Dictionary: msime-dictionary dict-v2.1.21.
   Bigram subset: Chinese Wikipedia contributors, CC BY-SA 4.0.
 )";
 
-volatile sig_atomic_t stopping = 0;
+volatile sig_atomic_t stopping = 0, resized = 0;
 void Stop(int sig) { stopping = sig; }
-void Resize(int) {}
+void Resize(int) { resized = 1; }
 
 // wcwidth returns -1 for all Chinese characters under LC_ALL=C. Choose
 // a UTF-8 locale for this thread only, then restore the embedding host.
@@ -73,12 +74,12 @@ struct Terminal {
       action.sa_handler = signals[i] == SIGWINCH ? Resize : Stop;
       sigaction(signals[i], &action, &old[i]);
     }
-    // Alternate screen, bracketed paste, push kitty protocol flags 1+2+4+8+16.
-    std::fputs("\033[?1049h\033[?2004h\033[>31u", stdout);
+    // Alternate screen, bracketed paste, focus reporting, kitty flags 1+2+4+8+16.
+    std::fputs("\033[?1049h\033[?2004h\033[?1004h\033[>31u", stdout);
     std::fflush(stdout);
   }
   ~Terminal() {
-    std::fputs("\033[<u\033[?2004l\033[0m\033[0 q\033[?25h\033[?1049l", stdout);
+    std::fputs("\033[<u\033[?1004l\033[?2004l\033[0m\033[0 q\033[?25h\033[?1049l", stdout);
     std::fflush(stdout);
     tcsetattr(STDIN_FILENO, TCSANOW, &original);
     for (int i = 0; i < 4; ++i) sigaction(signals[i], &old[i], nullptr);
@@ -98,7 +99,7 @@ bool Execute(View command, Document& file, const Editor& e, Text& message) {
     message = U"Written " + Decode(file.path());
     return word != U":w";
   } else if (word.size() > 1)
-    message = U"Unknown command. Use :w, :q, :q! or :wq";
+    message = U"Unknown command. Use :set, :w, :q, :q! or :wq";
   return false;
 }
 
@@ -107,35 +108,26 @@ int Edit(Document& file, Engine& engine, bool english) {
   Terminal terminal;
   Keyboard keyboard;
   Screen screen;
-  Text command, message;
+  Text message;
+  bool quit = false;
+  e.SetFileCommandHandler([&](View command) { quit = Execute(command, file, e, message); });
+  bool dirty = true;
   while (!stopping) {
-    screen.Draw(e, file, command, message);
-    auto event = keyboard.Read();
+    if (dirty || resized) {
+      resized = 0;
+      screen.Draw(e, file, message);
+    }
+    auto event = keyboard.Read(e.mode() == Mode::Insert || e.mode() == Mode::Search);
     if (event.key == "EOF") return 1;
-    if (event.key.empty()) continue;
+    dirty = !event.key.empty();  // no redraw on modifier presses / key releases
+    if (!dirty) continue;
     message.clear();
     try {
-      if (!command.empty()) {
-        if (event.key == "Escape")
-          command.clear();
-        else if (event.key == "Backspace")
-          command.pop_back();
-        else if (event.key == "Enter") {
-          auto cmd = std::exchange(command, {});
-          if (Execute(cmd, file, e, message)) return 0;
-        } else if (event.key == "Paste") {
-          if (event.paste.find_first_of("\r\n") == std::string::npos)
-            command += Decode(event.paste);
-        } else {
-          auto ch = Decode(event.key);
-          if (ch.size() == 1) command += ch;
-        }
-      } else if (event.key == ":" && e.mode() == Mode::Normal && !e.pending()) {
-        command = U":";
-      } else if (event.key == "Paste") {
-        if (!event.paste.empty()) e.Paste(Decode(event.paste));
-      } else
+      if (event.key == "Paste")
+        e.Paste(Decode(event.paste));
+      else
         e.Key(event.key, engine);
+      if (quit) return 0;
     } catch (const std::exception& err) {
       message = Decode(err.what());
     }

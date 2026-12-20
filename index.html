@@ -33,7 +33,7 @@
           background: #4a90d9; color: #fff; font-size: 12px; text-align: center; }
   #mode.normal { background: #2d8a4e; }
   #mode.visual { background: #7754ad; }
-  #mode.search { background: #b07500; }
+  #mode.search, #mode.command { background: #b07500; }
   #mode.en { background: #888; }
   #status { color: #999; font-size: 13px; margin-top: 16px; white-space: pre-wrap; }
   /* 虚拟键盘展开时：只留编辑区（body 底部 padding 由 JS 设为键盘高，编辑器贴住键盘） */
@@ -98,9 +98,11 @@
     <option value="ziranma">双拼 · 自然码</option>
     <option value="full">全拼</option>
   </select>
-  <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 选择，* 搜索选中文字&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
+  <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
+  <label title=":set nu! 切换行号"><input type="checkbox" id="lineNumbers" checked> 行号</label>
+  <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
   <br />
-  <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 选择 / SEARCH 查找">…</span>
+  <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 字符、行或块选择 / SEARCH 查找 / COMMAND 命令">…</span>
   <label title="模糊音：z=zh、c=ch、s=sh、in=ing、en=eng 混同匹配"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
   符号:
   <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
@@ -146,6 +148,8 @@ const schemeSel = document.getElementById("scheme");
 const layoutSel = document.getElementById("layout");
 const keyModeSel = document.getElementById("keyMode");
 const vimBox = document.getElementById("vim");
+const numberBox = document.getElementById("lineNumbers");
+const expandBox = document.getElementById("expandTab");
 const punctSel = document.getElementById("punct");
 const fuzzyBox = document.getElementById("fuzzy");
 const pagingSel = document.getElementById("paging");
@@ -161,12 +165,12 @@ const buildInfoEl = document.getElementById("buildInfo");
 
 // 版本戳：make wasm 时由 tools/stamp_build.py 写入（日期 + commit 短哈希），
 // 页面上明示构建版本，避免 CDN/浏览器缓存导致新旧混用却看不出来。
-const BUILD_INFO = "2026-12-20 ccbbfd4";
+const BUILD_INFO = "2026-12-20 1b444e6";
 buildInfoEl.textContent = BUILD_INFO || "开发版";
 
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
 const BOOT_CONTROLS = [
-  editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, punctSel,
+  editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, numberBox, expandBox, punctSel,
   fuzzyBox, pagingSel, vkbSel,
   ...document.querySelectorAll(".bar button"),
   ...document.querySelectorAll("#mappings + div button"),
@@ -243,7 +247,7 @@ Backspace 逐字母删，Esc 清空，回车把字母原样上屏。
 ,check → ✅，,date → 今天，,time → 现在。
 逗号前是字（如中文「，」后接拼音）就永远是普通逗号，写作完全无感。
 
-插入和搜索中单按 Shift 或 Ctrl+Space 切换中英文。Shift+字母上屏首选再写大写。
+插入和搜索中单按 Control 或 Shift 切换中英文，也可按 F2。Shift+字母上屏首选再写大写。
 
 —— vim ——
 
@@ -251,12 +255,16 @@ Esc 回普通模式（Ctrl+[、Ctrl+C 同效）。i 插入，a 附插，
 A 行尾插入，I 行首非空白插入，o/O 上下开新行。
 移动：h j k l、0 ^ $、w b e（每个汉字一词）、gg G、%、
 f F t T 行内找字符。查找：/ 向下 ? 向上（可打拼音搜中文），
-n N 重复。v 进入选择模式，移动后按 * 搜索选中文字。
+n N 重复。v 选字符，V 选整行，Ctrl+V 选矩形。o 交换两端，* 搜选区。
+块选后 I 在左侧插入，A 在右侧追加，c 修改。第一行输入完按 Esc 应用到其余行。
 操作：d c y > 配移动或文本对象；dd cc yy >> << 整行；
 x 删字，p P 粘贴，u 撤销，r 替换单字符。
 J 合并下一行（补空格），gJ 合并（不补空格）。
 文本对象：iw aw、引号（含 “” ‘’）、括号（含 （）【】《》「」）。
 比如 diw 删一词，ci( 改括号内，da“ 连引号删。
+
+:set nu! 切换行号，:set noet 输入真实 Tab（Makefile），:set et 恢复空格。
+:set 查看设置。Tab 制表位和缩进宽度固定为 4，也可直接点上方两个开关。
 
 —— 触屏 ——
 
@@ -309,6 +317,7 @@ function saveSettings() {
     scheme: schemeSel.value, layout: layoutSel.value, keyMode: keyModeSel.value,
     vim: vimBox.checked, punct: punctSel.value, fuzzy: fuzzyBox.checked,
     paging: pagingSel.value, vkb: vkbSel.value,
+    lineNumbers: numberBox.checked, expandTab: expandBox.checked,
   }));
 }
 function loadMappings() {
@@ -374,6 +383,8 @@ async function boot() {
   if (s.layout) layoutSel.value = s.layout;
   if (s.keyMode) keyModeSel.value = s.keyMode;
   if (s.vim != null) vimBox.checked = s.vim;
+  if (s.lineNumbers != null) numberBox.checked = s.lineNumbers;
+  if (s.expandTab != null) expandBox.checked = s.expandTab;
   if (s.punct) punctSel.value = s.punct;
   if (s.fuzzy != null) fuzzyBox.checked = s.fuzzy;
   if (s.paging) pagingSel.value = s.paging;
@@ -470,14 +481,15 @@ function updateStatus() {
     ? ` · 语言模型 ${(bigramData.byteLength/1048576).toFixed(1)} MB` : "";
   status.textContent =
     `词典 ${(dictData.byteLength/1048576).toFixed(1)} MB · 解析 ${loadMs} ms${lm} · 学习数据 ${learned} 条\n` +
-    "i 插入 · Esc 普通 · v 选择 · * 搜选区 · / 搜索 · , 动态词 · ←→ 组词光标 · Shift 切换中英文\n" +
+    "i 插入 · Esc 普通 · v 字符 · V 整行 · Ctrl+V 块选 · * 搜选区 · 单按 Ctrl / Shift 切中英\n" +
     "注意：请把 OS 输入法切到英文状态使用（网页无法压制激活的系统输入法）。";
 }
 
 function onMode(mode, english) {
   modeBadge.className = "";
   if (mode === "NORMAL") { modeBadge.textContent = "NORMAL"; modeBadge.className = "normal"; }
-  else if (mode === "VISUAL") { modeBadge.textContent = "VISUAL"; modeBadge.className = "visual"; }
+  else if (mode.startsWith("VISUAL")) { modeBadge.textContent = mode; modeBadge.className = "visual"; }
+  else if (mode === "COMMAND") { modeBadge.textContent = mode; modeBadge.className = "command"; }
   else if (mode === "SEARCH") { modeBadge.textContent = "SEARCH"; modeBadge.className = "search"; }
   else if (english) { modeBadge.textContent = "EN"; modeBadge.className = "en"; }
   else modeBadge.textContent = "中";
@@ -492,7 +504,12 @@ function attachEditor() {
     punctStyle: punctSel.value,
     pagingKeys: pagingSel.value === "pg" ? null : pagingSel.value,
     mappings: loadMappings(),
-    indent: "    ",
+    lineNumbers: numberBox.checked, expandTab: expandBox.checked,
+    onSettings({lineNumbers, expandTab}) {
+      numberBox.checked = lineNumbers;
+      expandBox.checked = expandTab;
+      saveSettings();
+    },
     onMode, onLearn: scheduleSave,
   });
 }
@@ -512,6 +529,10 @@ layoutSel.onchange = () => {
 vkbSel.onchange = () => { vkbApplySetting(); saveSettings(); editor.focus(); };
 keyModeSel.onchange = () => { ime.setOption({keyMode: keyModeSel.value}); saveSettings(); editor.focus(); };
 vimBox.onchange = () => { ime.setOption({vim: vimBox.checked}); saveSettings(); editor.focus(); };
+numberBox.onchange = expandBox.onchange = () => {
+  ime.setOption({lineNumbers: numberBox.checked, expandTab: expandBox.checked});
+  editor.focus();
+};
 punctSel.onchange = () => { ime.setOption({punctStyle: punctSel.value}); saveSettings(); editor.focus(); };
 pagingSel.onchange = () => {
   ime.setOption({pagingKeys: pagingSel.value === "pg" ? null : pagingSel.value});

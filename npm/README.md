@@ -18,7 +18,9 @@ vim.focus();
 
 把系统输入源切到英文。按 `i` 输入 `nihao` 和空格，重复一次，按 Esc。
 依次按 `0vl*` 可选中第一处「你好」并跳到第二处，`n N` 继续搜索。
-插入和搜索时单按 Shift 或 `Ctrl+Space` 切换中英文。Normal 和 Visual 中的命令直接交给编辑器。
+插入和搜索时单按 Control、Shift 或 F2 切换中英文。`Ctrl+Space` 留给系统。预编辑和候选跟随光标。
+用 `v` 选字符、`V` 选整行、`Ctrl+V` 选矩形。块选后 `I`、`A`、`c` 支持多行输入，Esc 应用到其余行。
+插入时 `Ctrl+V` 仍然粘贴。Normal 和 Visual 中的命令直接交给编辑器。
 有拼音未上屏时，第一次 Esc 取消拼音，再按 Esc 回到 Normal。
 
 `attachVim` 接受选择器、已挂载的 `textarea`，或 `div`、`section`、`article`、`main` 容器。
@@ -30,6 +32,11 @@ const view = await attachVim(document.querySelector("#container"), {
   layout: "qwerty",      // dvorak、dvorak4tzx 或自定义布局表
   keyMode: "physical",   // 按键位置，也可用 "letter" 按字符
   punctStyle: "zh",      // "tw" 或 "en"
+  lineNumbers: true,     // :set nu! 切换
+  expandTab: true,       // :set noet 写入真实 Tab，:set et 恢复空格
+  onSettings({ lineNumbers, expandTab }) {
+    console.log(lineNumbers, expandTab);
+  },
   onMode(mode, english) {
     console.log(mode, english);
   },
@@ -44,6 +51,8 @@ const learned = view.dumpUser();
 view.destroy();
 ```
 
+- `view.getSettings()` 读取两个开关，`view.setOption({expandTab: false})` 可随时更新。`ts` 和 `sw` 固定为 4，原 `indent` 选项已由 `expandTab` 取代。
+- `view.getSelectionRanges()` 返回左闭右开的 UTF-16 区间数组，块选时每行一个区间。原生 textarea 的连续选区在块选时折叠到光标位置。
 - `view.getMode()` 返回 `{mode, english, composing}`。`view.sendKey({key: "i"})` 可注入按键。
 - 传 `config: {user_freq: learned}` 恢复学习记录。`config` 也支持 `fuzzy`、`user_words`、
   `max_candidates` 和 `shuangpin.map`。应用自行决定记录的存储位置。
@@ -103,7 +112,9 @@ example();
 
 `query` 的每个候选含 `text`、`consumed`、`score` 和 `segments`。
 `segment` 返回的 `boundaries` 是所有可达切分位置，`path` 用于显示主切分。
-`session.step` 采用 DOM 的 UTF-16 下标，只有正文变化时返回 `text`。
+`session.step` 采用 DOM 的 UTF-16 下标，只有正文变化时返回 `text`。`state.ranges`、
+`state.lineNumbers` 和 `state.expandTab` 与浏览器视图读取的选区和开关一致。
+`session.step({key: "Control"})` 表示一次完整的单按，`{key: "Ctrl+V"}` 表示块选组合键。
 
 ## 已有引擎与触屏键盘
 

@@ -43,12 +43,32 @@ size_t Editor::Clamp(size_t p) const {
   return p;
 }
 
+size_t Editor::Column(size_t pos) const {
+  auto start = Start(pos);
+  return Cells(View(text_).substr(start, pos - start));
+}
+
+size_t Editor::AtColumn(size_t start, size_t column) const {
+  size_t i = start, col = 0;
+  while (i < text_.size() && text_[i] != '\n') {
+    col += Width(text_[i], col);
+    if (col > column) break;
+    ++i;
+  }
+  return i;
+}
+
 size_t Editor::Vertical(bool up) {
   size_t a = Start(pos_), b = End(pos_);
-  if (!column_) column_ = pos_ - a;
-  if (up && a) return std::min(Start(a - 1) + *column_, a - 1);
-  if (!up && b < text_.size()) return std::min(b + 1 + *column_, End(b + 1));
-  return pos_;
+  if (!column_) column_ = Column(pos_);
+  if (up && a)
+    a = Start(a - 1);
+  else if (!up && b < text_.size())
+    a = b + 1;
+  else
+    return pos_;
+  if (mode_ == Mode::VisualBlock && block_to_end_) return End(a);
+  return AtColumn(a, *column_);
 }
 
 size_t Editor::Word(char32_t cmd) const {

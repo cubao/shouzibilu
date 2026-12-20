@@ -16,8 +16,9 @@
  *     punctStyle: "zh",                 // zh | en | tw
  *     pagingKeys: ",.",                 // 上一页/下一页；null 仅 PgUp/PgDn
  *     mappings: {",check": "✅", ",date": "eval:return ..."},
- *     indent: "    ",                   // vim >> 缩进串 / Tab 插入串
- *     onMode: (mode, english) => {},    // mode: NORMAL | INSERT | VISUAL | SEARCH
+ *     lineNumbers: true, expandTab: true,  // :set nu! / :set noet，ts=sw=4
+ *     onSettings: ({lineNumbers, expandTab}) => {},
+ *     onMode: (mode, english) => {},    // NORMAL / INSERT / VISUAL [LINE|BLOCK] / SEARCH / COMMAND
  *   });
  *   inst.setOption({layout: ...});      // 运行时改配置
  *   inst.onModeChange((mode, english) => {});   // 订阅模式/中英变化，返回退订函数
@@ -25,7 +26,7 @@
  *
  * 程序注入接口（virtual-keyboard.js 触屏虚拟键盘走这里）：
  *   inst.sendKey({key, code, shiftKey, ctrlKey})   // 与物理键盘同一管线
- *   inst.sendKeyUp({key: "Shift"})                 // keyup（Shift 单按切中英依赖它）
+ *   inst.sendKeyUp({key: "Control"})               // 单按 Control / Shift 在 keyup 时切中英
  *   inst.getLayoutTable()                          // 当前布局表（code -> [unshifted, shifted]）
  *   inst.getCaretPixel()                           // 光标像素位置（相对视口）
  *   cfg.touchCaret: true                           // INSERT 也自绘细光标（触屏 readonly 下用）
@@ -180,11 +181,11 @@ function attach(textarea, opts) {
     punctStyle: "zh",
     pagingKeys: ",.",
     mappings: DEFAULT_MAPPINGS,
-    indent: "    ",
+    lineNumbers: true,
+    expandTab: true,
     touchCaret: false,          // true = INSERT 模式也自绘细光标（触屏虚拟键盘用）
     onMode: () => {},
   }, opts);
-
 
   if (!textarea || textarea.tagName !== "TEXTAREA" || !textarea.parentNode)
     throw new TypeError("attach requires a mounted textarea");
@@ -193,7 +194,7 @@ function attach(textarea, opts) {
   const events = new AbortController();
   const { signal } = events;
   const modeListeners = new Set();
-  let state, mode, shiftLone = false, sending = false, lastValue;
+  let state, mode, modifierTap = null, sending = false, lastValue;
   const val = () => textarea.value;
   const cur = () => state ? state.cursor : textarea.selectionStart;
 
@@ -203,7 +204,8 @@ function attach(textarea, opts) {
   popup.style.cssText =
     "position:fixed;display:none;z-index:9999;background:#fff;border:1px solid #ccc;" +
     "border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);padding:6px 10px;" +
-    "font:16px/1.7 -apple-system,'PingFang SC',sans-serif;max-width:70vw;";
+    "font:16px/1.7 -apple-system,'PingFang SC',sans-serif;color:#24292f;" +
+    "box-sizing:border-box;width:max-content;overflow:auto;overflow-wrap:anywhere;";
   popup.addEventListener("pointerdown", (e) => e.preventDefault());  // 不抢焦点（触屏零延迟）
   document.body.appendChild(popup);
 
@@ -219,7 +221,7 @@ function attach(textarea, opts) {
   wrap.style.cssText = "display:flex;align-items:stretch;";
   const gutter = document.createElement("div");
   gutter.className = "ime-gutter";
-  gutter.style.cssText = "overflow:hidden;user-select:none;text-align:right;color:#999;padding:0 8px";
+  gutter.style.cssText = "flex:none;contain:size;box-sizing:border-box;overflow:hidden;user-select:none;text-align:right;color:#999;padding:0 8px";
   gutter.setAttribute("aria-hidden", "true");
   const taWrap = document.createElement("div");
   taWrap.style.cssText = "position:relative;flex:1;min-width:0;";
@@ -240,6 +242,7 @@ function attach(textarea, opts) {
     "pointer-events:none;background:" +
     (taBg === "rgba(0, 0, 0, 0)" || taBg === "transparent" ? "#fff" : taBg) + ";";
   textarea.style.background = "transparent";
+  textarea.style.tabSize = "4";
   textarea.style.boxSizing = "border-box";
   textarea.style.display = "block";
   if (!textarea.style.width) textarea.style.width = "100%";
@@ -260,99 +263,100 @@ function attach(textarea, opts) {
     "white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;box-sizing:border-box;";
   document.body.appendChild(gutterMirror);
 
-  function caretPixel(markerCh) {
-    const ta = textarea;
-    const cs = getComputedStyle(ta);
-    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
-                     "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
-                     "borderTopWidth", "borderRightWidth", "borderBottomWidth",
-                     "borderLeftWidth", "width", "boxSizing", "tabSize"]) {
-      mirror.style[p] = cs[p];
+  // Match the textarea's *client* width (excluding borders and scrollbars).
+  // Use the same measurements for scrolling, the block caret and the IME.
+  function textMetrics(layer) {
+    const cs = getComputedStyle(textarea);
+    for (const p of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight",
+                     "letterSpacing", "wordSpacing", "textAlign", "textIndent", "direction",
+                     "whiteSpace", "overflowWrap", "wordBreak", "tabSize",
+                     "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]) {
+      layer.style[p] = cs[p];
     }
-    const upto = ta.value.slice(0, cur());
-    mirror.textContent = upto;
-    const marker = document.createElement("span");
-    marker.textContent = markerCh || "​";  // 默认 zero-width
-    mirror.appendChild(marker);
-    const rect = ta.getBoundingClientRect();
-    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
-    return {
-      x: rect.left + marker.offsetLeft - ta.scrollLeft,
-      y: rect.top + marker.offsetTop - ta.scrollTop,
-      width: marker.offsetWidth,
-      lineHeight: lh,
-    };
+    layer.style.boxSizing = "border-box";
+    layer.style.width = textarea.clientWidth + "px";
+    return cs;
   }
 
-  // 搜索高亮：把 pat 的所有命中包 <mark>，当前光标处命中用 ime-hl-cur
-  function refreshHighlights() {
-    const pat = state.highlight;
-    const v = val();
-    const cs = getComputedStyle(textarea);
-    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
-                     "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
-                     "borderTopWidth", "borderRightWidth", "borderBottomWidth",
-                     "borderLeftWidth", "tabSize", "boxSizing"]) {
-      backdrop.style[p] = cs[p];
-    }
-    backdrop.style.borderStyle = "solid";
-    backdrop.style.borderColor = "transparent";
-    if (!pat) { backdrop.textContent = v + "​"; return; }
-    let html = "", pos = 0;
-    const curP = cur();
-    for (let idx = v.indexOf(pat, pos); idx >= 0; idx = v.indexOf(pat, pos)) {
-      html += escapeHtml(v.slice(pos, idx)) +
-              (idx === curP ? '<mark class="ime-hl-cur">' : "<mark>") +
-              escapeHtml(v.slice(idx, idx + pat.length)) + "</mark>";
-      pos = idx + pat.length;
-    }
-    backdrop.innerHTML = html + escapeHtml(v.slice(pos)) + "​";
+  function caretPixel(markerCh) {
+    const ta = textarea, p = cur(), v = val();
+    const cs = textMetrics(mirror);
+    const ch = p < v.length && v[p] !== "\n" ? String.fromCodePoint(v.codePointAt(p)) : "";
+    mirror.textContent = v.slice(0, p);
+    const marker = document.createElement("span");
+    marker.textContent = ch || "\u200b";
+    mirror.appendChild(marker);
+    // Include the rest of the word so wrapping agrees at word boundaries.
+    const end = v.indexOf("\n", p);
+    mirror.append(v.slice(p + ch.length, end < 0 ? v.length : end));
+    const rect = ta.getBoundingClientRect(), box = mirror.getBoundingClientRect();
+    const mark = marker.getBoundingClientRect();
+    const lh = parseFloat(cs.lineHeight) || mark.height;
+    const x = rect.left + ta.clientLeft + mark.left - box.left - ta.scrollLeft;
+    const y = rect.top + ta.clientTop + mark.top - box.top - (lh - mark.height) / 2 - ta.scrollTop;
+    if (markerCh && markerCh !== ch) marker.textContent = markerCh;
+    const width = markerCh ? marker.getBoundingClientRect().width : 0;
+    return { x, y, width, lineHeight: lh };
+  }
+
+  function syncLayers() {
     backdrop.scrollTop = textarea.scrollTop;
     backdrop.scrollLeft = textarea.scrollLeft;
+    gutter.scrollTop = textarea.scrollTop;
   }
 
-  // 键盘驱动光标后，最小滚动让光标行可见（scrolloff=0）
+  function refreshHighlights() {
+    const v = val(), pat = state.highlight;
+    textMetrics(backdrop);
+    backdrop.style.left = textarea.clientLeft + "px";
+    backdrop.style.top = textarea.clientTop + "px";
+    backdrop.style.height = textarea.clientHeight + "px";
+    let html = "", pos = 0;
+    const mark = (a, b, cls, edges) => {
+      const style = edges ? ' style="--trim-left:' + edges[0] + 'ch;--trim-right:' + edges[1] + 'ch"' : "";
+      html += escapeHtml(v.slice(pos, a)) + '<mark class="' + cls + '"' + style + '>' +
+              escapeHtml(v.slice(a, b)) + "</mark>";
+      pos = b;
+    };
+    if (mode === "VISUAL BLOCK") {
+      state.ranges.forEach(([a, b], i) => mark(a, b, "ime-selection", state.tabEdges?.[i]));
+    } else if (pat) {
+      for (let i = v.indexOf(pat); i >= 0; i = v.indexOf(pat, pos))
+        mark(i, i + pat.length, i === cur() ? "ime-hl-cur" : "");
+    } else {
+      backdrop.textContent = "";
+      return;
+    }
+    backdrop.innerHTML = html + escapeHtml(v.slice(pos)) + "\u200b";
+    syncLayers();
+  }
+
   function ensureCursorVisible() {
-    const ta = textarea;
-    const cs = getComputedStyle(ta);
-    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
-                     "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
-                     "borderTopWidth", "borderRightWidth", "borderBottomWidth",
-                     "borderLeftWidth", "width", "boxSizing", "tabSize"]) {
-      mirror.style[p] = cs[p];
-    }
-    mirror.textContent = ta.value.slice(0, cur());
-    const marker = document.createElement("span");
-    marker.textContent = "​";
-    mirror.appendChild(marker);
-    const y = marker.offsetTop;
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const padBottom = parseFloat(cs.paddingBottom) || 0;
-    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
-    if (y - ta.scrollTop < padTop) ta.scrollTop = y - padTop;
-    else if (y - ta.scrollTop + lh > ta.clientHeight - padBottom) {
-      ta.scrollTop = y + lh - ta.clientHeight + padBottom;
-    }
-    // 键盘驱动滚动：同步高亮层与行号（不等 scroll 事件，免除时序差）
-    backdrop.scrollTop = ta.scrollTop;
-    backdrop.scrollLeft = ta.scrollLeft;
-    gutter.scrollTop = ta.scrollTop;
+    const ta = textarea, cs = getComputedStyle(ta);
+    const { x, y, lineHeight } = caretPixel();
+    const rect = ta.getBoundingClientRect();
+    const top = rect.top + ta.clientTop, left = rect.left + ta.clientLeft;
+    const min = top + parseFloat(cs.paddingTop);
+    const max = top + ta.clientHeight - parseFloat(cs.paddingBottom);
+    if (y < min) ta.scrollTop += Math.floor(y - min);
+    else if (y + lineHeight > max) ta.scrollTop += Math.ceil(y + lineHeight - max);
+    if (x < left) ta.scrollLeft += Math.floor(x - left);
+    else if (x >= left + ta.clientWidth) ta.scrollLeft += Math.ceil(x - left - ta.clientWidth + 1);
+    syncLayers();
   }
 
   // 行号 gutter：量出每个逻辑行的折行高度，行号对齐首视觉行
   function refreshGutter() {
-    const ta = textarea;
+    gutter.style.display = state.lineNumbers ? "" : "none";
+    if (!state.lineNumbers) return;
+    const ta = textarea, lines = ta.value.split("\n");
     const cs = getComputedStyle(ta);
-    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
-                     "tabSize"]) {
-      gutterMirror.style[p] = cs[p];
-    }
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const padBottom = parseFloat(cs.paddingBottom) || 0;
-    gutterMirror.style.width = ta.clientWidth + "px";
-    gutterMirror.style.padding =
-      `${padTop}px ${cs.paddingRight} ${padBottom}px ${cs.paddingLeft}`;
-    const lines = ta.value.split("\n");
+    gutter.style.fontFamily = cs.fontFamily;
+    gutter.style.fontSize = cs.fontSize;
+    gutter.style.width = "calc(" + String(lines.length).length + "ch + 18px)";
+    textMetrics(gutterMirror);
+    const padTop = ta.clientTop + parseFloat(cs.paddingTop);
+    const padBottom = ta.offsetHeight - ta.clientHeight - ta.clientTop + parseFloat(cs.paddingBottom);
     gutterMirror.innerHTML = lines.map((l) =>
       "<div>" + (escapeHtml(l) || " ") + "</div>").join("");
     // getBoundingClientRect 取小数高度，避免 offsetHeight 取整累计误差
@@ -362,20 +366,23 @@ function attach(textarea, opts) {
     ).join("");
     gutter.style.paddingTop = padTop + "px";
     gutter.style.paddingBottom = padBottom + "px";
-    gutter.style.fontFamily = cs.fontFamily;
-    gutter.style.fontSize = cs.fontSize;
     gutter.scrollTop = ta.scrollTop;
   }
 
   function updateBlockCaret() {
     const thin = mode === "INSERT" && cfg.touchCaret;   // 触屏 readonly 下无原生光标，自绘细线
-    if ((mode !== "NORMAL" && mode !== "VISUAL" && !thin) || document.activeElement !== textarea) {
+    if ((mode !== "NORMAL" && !mode.startsWith("VISUAL") && !thin) || document.activeElement !== textarea) {
       blockCaret.style.display = "none";
       return;
     }
     const v = val(), p = cur();
     const ch = p < v.length && v[p] !== "\n" ? String.fromCodePoint(v.codePointAt(p)) : " ";
     const px = caretPixel(ch);   // 只量宽度；字形由 textarea 自己画
+    const rect = textarea.getBoundingClientRect();
+    if (px.y + px.lineHeight <= rect.top || px.y >= rect.bottom || px.x < rect.left || px.x > rect.right) {
+      blockCaret.style.display = "none";
+      return;
+    }
     blockCaret.style.left = px.x + "px";
     blockCaret.style.top = px.y + "px";
     blockCaret.style.width = (thin ? 2 : Math.max(px.width, 4)) + "px";
@@ -384,16 +391,31 @@ function attach(textarea, opts) {
     blockCaret.style.display = "block";
   }
 
+  function placePopup() {
+    const { x, y, lineHeight } = caretPixel();
+    const vp = window.visualViewport;
+    const left = (vp?.offsetLeft || 0) + 4, top = (vp?.offsetTop || 0) + 4;
+    const right = left + (vp?.width || window.innerWidth) - 8;
+    let bottom = top + (vp?.height || window.innerHeight) - 8;
+    const panel = document.querySelector(".vkb-panel")?.getBoundingClientRect();
+    if (panel?.height) bottom = Math.min(bottom, panel.top - 4);
+    const rect = textarea.getBoundingClientRect();
+    const visible = y + lineHeight > Math.max(top, rect.top) && y < Math.min(bottom, rect.bottom);
+    popup.style.visibility = visible ? "visible" : "hidden";
+    if (!visible) return;
+    const above = y - 3 - top, below = bottom - y - lineHeight - 3;
+    popup.style.maxWidth = Math.min(560, right - left) + "px";
+    popup.style.maxHeight = Math.max(40, above, below) + "px";
+    const pw = popup.offsetWidth, ph = popup.offsetHeight;
+    const up = ph > below && above > below;
+    popup.style.top = Math.max(top, up ? y - ph - 3 : y + lineHeight + 3) + "px";
+    popup.style.left = Math.max(left, Math.min(x, right - pw)) + "px";
+  }
   function showPopup(html) {
     popup.innerHTML = html;
     popup.style.display = "block";
-    const { x, y, lineHeight } = caretPixel();
-    const pw = popup.offsetWidth, ph = popup.offsetHeight;
-    let top = y + lineHeight + 2;
-    if (top + ph > window.innerHeight - 4) top = y - ph - 2;       // 近底翻上
-    let left = Math.min(x, window.innerWidth - pw - 8);
-    popup.style.top = Math.max(4, top) + "px";
-    popup.style.left = Math.max(4, left) + "px";
+    popup.scrollTop = 0;
+    placePopup();
   }
   function hidePopup() { popup.style.display = "none"; }
   function resolveChar(e) {
@@ -412,6 +434,8 @@ function attach(textarea, opts) {
 
   function render() {
     const { composition, caret, path, mappingKeys, items, page, pages, search, reverse } = state;
+    if (state.command || state.message)
+      return showPopup('<code>' + escapeHtml(state.command || state.message) + "</code>");
     if (!composition && mode !== "SEARCH") return hidePopup();
     let html = mode === "SEARCH" ? (reverse ? "?" : "/") + escapeHtml(search) : "";
     let preedit = "";
@@ -427,7 +451,7 @@ function attach(textarea, opts) {
       items.forEach((text, i) => {
         const attr = mappingKeys.length ? "dyn" : mode === "SEARCH" ? "sc" : "idx";
         html += '<span class="ime-cand" data-' + attr + '="' + i +
-          '" style="cursor:pointer;margin-right:12px"><small style="color:#999">' +
+          '" style="display:inline-block;max-width:100%;cursor:pointer;margin-right:12px"><small style="color:#999">' +
           (i + 1) + "</small> " + escapeHtml(text) +
           (mappingKeys.length ? " <small>" + escapeHtml(mappingKeys[i]) + "</small>" : "") + "</span>";
       });
@@ -467,8 +491,14 @@ function attach(textarea, opts) {
       cfg.onMode(mode, state.english);
       for (const f of modeListeners) f(mode, state.english);
     }
-    if (changed || edited) refreshGutter();
-    if (changed || edited || previous?.highlight !== state.highlight || state.highlight) refreshHighlights();
+    const gutterChanged = previous?.lineNumbers !== state.lineNumbers;
+    cfg.lineNumbers = state.lineNumbers;
+    cfg.expandTab = state.expandTab;
+    if (changed || edited || gutterChanged) refreshGutter();
+    if (changed || edited || gutterChanged || previous?.highlight !== state.highlight || state.highlight ||
+        mode === "VISUAL BLOCK" || previous?.mode === "VISUAL BLOCK") refreshHighlights();
+    if (previous && (gutterChanged || previous.expandTab !== state.expandTab))
+      cfg.onSettings?.({ lineNumbers: state.lineNumbers, expandTab: state.expandTab });
     if (event.key || edited) ensureCursorVisible();
     updateBlockCaret();
     render();
@@ -481,43 +511,53 @@ function attach(textarea, opts) {
   }
 
   function configure(cancel = false) {
-    const { vim, punctStyle, pagingKeys, indent, mappings } = cfg;
-    dispatch({ options: { vim, punctStyle, pagingKeys, indent, mappings: mappings || {} }, cancel });
+    const { vim, punctStyle, pagingKeys, lineNumbers, expandTab, mappings } = cfg;
+    dispatch({ options: { vim, punctStyle, pagingKeys, lineNumbers, expandTab, mappings: mappings || {} }, cancel });
   }
   function onKeydown(e) {
     if (signal.aborted) return;
-    if (e.key === "Shift") {
-      if (!e.repeat) shiftLone = !e.metaKey && !e.altKey && !e.ctrlKey;
+    if (e.key === "Shift" || e.key === "Control") {
+      if (!e.repeat) {
+        const alone = !modifierTap && !e.metaKey && !e.altKey && !e.isComposing &&
+          !(e.key === "Shift" ? e.ctrlKey : e.shiftKey);
+        modifierTap = alone ? e.key : null;
+      }
       return;
     }
-    shiftLone = false;
+    modifierTap = null;
     if (e.metaKey || e.altKey || e.isComposing) return;
     let key;
     if (e.ctrlKey) {
       if (e.key === "[" || e.key.toLowerCase() === "c") key = "Escape";
-      else if (e.key === " ") key = "Ctrl+Space";
-      else return;
+      else if (!e.shiftKey && (e.key.toLowerCase() === "v" || resolveChar(e) === "v") &&
+               (mode === "NORMAL" || mode.startsWith("VISUAL"))) key = "Ctrl+V";
+      else return;  // Ctrl+Space belongs to the OS. Keep Ctrl+V paste in Insert.
     } else {
-      if (["Control", "Alt", "Meta", "CapsLock"].includes(e.key)) return;
+      if (["Alt", "Meta", "CapsLock"].includes(e.key)) return;
       key = resolveChar(e) || e.key;
     }
     e.preventDefault();
+    if (e.repeat && (key === "F2" || key === "Ctrl+V")) return;
     dispatch({ key });
   }
   function onKeyup(e) {
-    if (e.key === "Shift" && shiftLone) {
-      shiftLone = false;
-      dispatch({ key: "Shift" });
-    }
+    const tap = modifierTap;
+    modifierTap = null;
+    if (tap === e.key && !e.altKey && !e.metaKey && !e.shiftKey && !e.ctrlKey && !e.isComposing)
+      dispatch({ key: tap });
   }
 
   function onScrollOrResize() {
     if (signal.aborted) return;
     updateBlockCaret();
-    if (popup.style.display !== "none") render();
-    backdrop.scrollTop = textarea.scrollTop;
-    backdrop.scrollLeft = textarea.scrollLeft;
-    gutter.scrollTop = textarea.scrollTop;
+    if (popup.style.display !== "none") placePopup();
+    syncLayers();
+  }
+  function relayout() {
+    if (signal.aborted) return;
+    refreshGutter();
+    refreshHighlights();
+    onScrollOrResize();
   }
   popup.addEventListener("pointerdown", e => {
     const candidate = e.target.closest(".ime-cand");
@@ -527,19 +567,29 @@ function attach(textarea, opts) {
     }
   }, { signal });
   textarea.addEventListener("keydown", onKeydown, { signal });
+  textarea.addEventListener("paste", e => {
+    const text = e.clipboardData?.getData("text/plain");
+    if (!text) return;
+    e.preventDefault();
+    dispatch({ paste: text.replace(/\r\n?/g, "\n") });
+  }, { signal });
   textarea.addEventListener("input", () => { if (!sending) dispatch(); }, { signal });
   textarea.addEventListener("focus", () => { dispatch(); }, { signal });
   textarea.addEventListener("blur", () => {
-    shiftLone = false;
+    modifierTap = null;
     hidePopup();
     updateBlockCaret();
   }, { signal });
   textarea.addEventListener("click", () => dispatch({ cancel: true }), { signal });
   document.addEventListener("keyup", onKeyup, { signal });
+  document.addEventListener("pointerdown", () => { modifierTap = null; }, { capture: true, signal });
+  window.addEventListener("blur", () => { modifierTap = null; }, { signal });
   window.addEventListener("scroll", onScrollOrResize, { capture: true, signal });
-  window.addEventListener("resize", () => { onScrollOrResize(); refreshGutter(); }, { signal });
+  window.addEventListener("resize", relayout, { signal });
+  window.visualViewport?.addEventListener("resize", onScrollOrResize, { signal });
+  window.visualViewport?.addEventListener("scroll", onScrollOrResize, { signal });
   const resizeObserver = typeof ResizeObserver === "undefined" ? null :
-    new ResizeObserver(() => { if (!signal.aborted) { refreshGutter(); onScrollOrResize(); } });
+    new ResizeObserver(relayout);
   resizeObserver?.observe(textarea);
 
   // caret 样式（注入一次）
@@ -549,7 +599,10 @@ function attach(textarea, opts) {
     "vertical-align:text-bottom;margin:0 -1px;animation:ime-blink 1s step-start infinite}" +
     "@keyframes ime-blink{50%{opacity:0}}" +
     ".ime-backdrop mark{background:#ffe58a;color:transparent;border-radius:2px}" +
-    ".ime-backdrop mark.ime-hl-cur{background:#ffab4d}";
+    ".ime-backdrop mark.ime-hl-cur{background:#ffab4d}" +
+    ".ime-backdrop mark.ime-selection{border-radius:0;background:linear-gradient(to right," +
+    "transparent var(--trim-left,0ch),#9bc8ff var(--trim-left,0ch)," +
+    "#9bc8ff calc(100% - var(--trim-right,0ch)),transparent calc(100% - var(--trim-right,0ch)))}";
   document.head.appendChild(style);
 
   const view = {
@@ -558,6 +611,8 @@ function attach(textarea, opts) {
       configure(!!o.mappings || !!o.getEngine || !!o.cancel);
     },
     onModeChange(fn) { modeListeners.add(fn); return () => modeListeners.delete(fn); },
+    getSettings: () => ({ lineNumbers: state.lineNumbers, expandTab: state.expandTab }),
+    getSelectionRanges: () => state.ranges.map(range => range.slice()),
     getMode: () => ({ mode, english: state.english, composing: !!state.composition }),
     focus: () => textarea.focus(),
     sendKey(d) { onKeydown({ preventDefault() {}, ...d }); },
@@ -580,7 +635,7 @@ function attach(textarea, opts) {
   };
   try {
     configure();
-    document.fonts?.ready.then(() => { if (!signal.aborted) refreshGutter(); });
+    document.fonts?.ready.then(relayout);
     return view;
   } catch (e) {
     view.destroy();

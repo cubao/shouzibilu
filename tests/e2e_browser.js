@@ -1,4 +1,4 @@
-// e2e 冒烟：手自笔录 ime-editor（依赖 playwright 与本机 Chromium）
+// e2e 冒烟：手自笔录 ime-editor（Playwright，默认 Chromium）
 //
 // 运行：
 //   make e2e                                  # 自起静态服务 + 跑全部用例
@@ -8,6 +8,7 @@
 //
 // 环境变量：
 //   E2E_PLAYWRIGHT  playwright 所在 node_modules 路径（默认尝试全局 require）
+//   E2E_BROWSER     chromium（默认） / firefox / webkit
 //   E2E_CHROMIUM    Chromium 可执行文件路径（默认 ~/Library/Caches/ms-playwright 下探测）
 //   E2E_PORT        静态服务端口（默认 8971，由脚本自起）
 //   E2E_PACKAGE     已解包 npm 目录的站内 URL（默认 /npm/）
@@ -43,7 +44,7 @@ function findChromium() {
   return null;
 }
 
-const { chromium } = (() => {
+const playwright = (() => {
   const pw = loadPlaywright();
   if (!pw) {
     console.log("SKIP: 找不到 playwright（设 E2E_PLAYWRIGHT 指向其 node_modules）");
@@ -61,9 +62,11 @@ function check(name, cond, extra = "") {
 const PORT = process.env.E2E_PORT || 8971;
 
 (async () => {
-  const chromiumPath = findChromium() || chromium.executablePath();
-  if (!chromiumPath || !fs.existsSync(chromiumPath)) {
-    console.log("SKIP: 找不到本机 Chromium（设 E2E_CHROMIUM）");
+  const name = process.env.E2E_BROWSER || "chromium";
+  const browserType = playwright[name];
+  const executablePath = (name === "chromium" && findChromium()) || browserType.executablePath();
+  if (!executablePath || !fs.existsSync(executablePath)) {
+    console.log("SKIP: 找不到浏览器 " + name);
     process.exit(0);
   }
 
@@ -77,8 +80,10 @@ const PORT = process.env.E2E_PORT || 8971;
   const env = Object.assign({}, process.env);
   delete env.http_proxy; delete env.https_proxy;
   delete env.HTTP_PROXY; delete env.HTTPS_PROXY;
-  const browser = await chromium.launch({ env, executablePath: chromiumPath });
+  const browser = await browserType.launch({ env, executablePath });
   const page = await browser.newPage();
+  // Test the offline layout without waiting on a third-party font CDN.
+  await page.route("https://**", route => route.abort());
   page.on("pageerror", (e) => { console.log("PAGE ERROR:", e.message); failures++; });
 
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: "load" });
@@ -109,7 +114,7 @@ const PORT = process.env.E2E_PORT || 8971;
   check("首次打开显示介绍文字",
         (await value()).includes("手自笔录 · 网页里的中文输入法"));
   const hasTitles = await page.evaluate(() =>
-    ["keyMode", "layout", "scheme", "vim", "fuzzy", "punct", "paging",
+    ["keyMode", "layout", "scheme", "vim", "lineNumbers", "expandTab", "fuzzy", "punct", "paging",
      "exportBtn", "importBtn", "clearBtn", "resetBtn"]
       .every((id) => {
         const el = document.getElementById(id);
@@ -592,9 +597,169 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.press("Shift+z");
   check("Shift+字母不切换", await badge() === "中" && (await value()).startsWith("😀ZZ"), await value());
   await page.keyboard.press("Control+Space");
-  check("Ctrl+Space 切 EN", await badge() === "EN");
+  check("Ctrl+Space 留给系统，不切换输入状态", await badge() === "中");
+  await page.keyboard.press("Control");
+  check("单按 Control 切 EN", await badge() === "EN");
   await page.keyboard.press("Shift");
   await page.keyboard.press("Escape");
+
+  // 修饰键单按只在插入、搜索生效。组合键/失焦都应取消待判定的单按。
+  const combo = async (key, code) => page.evaluate(([key, code]) => {
+    const t = document.querySelector("#editor");
+    return t.dispatchEvent(new KeyboardEvent("keydown", {key, code, ctrlKey: true, cancelable: true}));
+  }, [key, code]);
+  await page.keyboard.press("Control");
+  await page.keyboard.press("i");
+  check("Normal 单按 Control 不改变下次插入语言", await badge() === "中");
+  check("Ctrl+Space 和 Insert 的 Ctrl+V 不 preventDefault",
+    await combo(" ", "Space") && await combo("v", "KeyV"));
+  await page.keyboard.press("Control+Shift");
+  await page.keyboard.down("Control");
+  await page.evaluate(() => document.querySelector("#editor").blur());
+  await page.keyboard.up("Control");
+  await page.focus("#editor");
+  check("组合键和失焦放开 Control 不切换", await badge() === "中");
+  await page.keyboard.press("F2");
+  check("F2 共用回退键", await badge() === "EN");
+  await page.keyboard.press("Control");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await page.keyboard.press("Control");
+  await page.keyboard.type("foo");
+  check("搜索时可用 Control 切英文", (await popupText()).includes("/foo"));
+  await page.keyboard.press("Control");
+  await page.keyboard.press("Escape");
+
+  await setDoc("a\nbcd\n\n末行", 3);
+  await page.keyboard.press("Shift+v");
+  await page.keyboard.press("j");
+  check("Vj 选择整行，包含空行", await badge() === "VISUAL LINE" && await page.evaluate(() => {
+    const ed = document.getElementById("editor");
+    return ed.value.slice(ed.selectionStart, ed.selectionEnd) === "bcd\n\n";
+  }));
+  await page.keyboard.type("od");
+  check("V 交换方向后整行删除", await value() === "a\n末行", await value());
+  await page.keyboard.press("u");
+  check("行选一次撤销", await value() === "a\nbcd\n\n末行");
+
+  await setDoc("😀a!\n中b!\n𠀀c!", 0);
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("jj");
+  const block = () => page.locator(".ime-backdrop .ime-selection").allTextContents();
+  check("Ctrl+V 块选，UTF-16 代理对不拆分", await badge() === "VISUAL BLOCK" &&
+    (await block()).join("") === "😀中𠀀", JSON.stringify(await block()));
+  check("块选使用分行高亮，textarea 原生选区折叠", await page.evaluate(() => {
+    const ed = document.getElementById("editor");
+    return ed.selectionStart === ed.selectionEnd && ed.selectionStart === ed.value.indexOf("𠀀");
+  }));
+  await page.keyboard.press("x");
+  check("矩形删除并移除高亮", await value() === "a!\nb!\nc!" &&
+    (await block()).length === 0, await value());
+  await page.keyboard.type("uggl");
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("jj");
+  await page.keyboard.press("Shift+i");
+  await page.keyboard.type("nihk ");
+  await page.keyboard.press("Escape");
+  check("块选 I 上屏中文、Esc 应用至所有行", await value() === "😀你好a!\n中你好b!\n𠀀你好c!", await value());
+  await page.keyboard.press("u");
+  check("整块插入只撤销一次", await value() === "😀a!\n中b!\n𠀀c!");
+  await page.keyboard.press("Control+v");
+  await page.keyboard.press("Shift+v");
+  check("块选可切换到行选", await badge() === "VISUAL LINE" && !(await block()).length);
+  await page.keyboard.press("Shift+v");
+  check("再次 V 退出行选", await badge() === "NORMAL");
+
+  const ex = async (cmd) => {
+    await page.keyboard.press("Shift+Semicolon");
+    // Physical mode reads Shift and e.code. Type shifted punctuation with the actual modifier.
+    for (const ch of cmd) await page.keyboard.press(ch === "!" ? "Shift+Digit1" : ch);
+    await page.keyboard.press("Enter");
+  };
+  check("行号、expandtab 默认开启", await page.isChecked("#lineNumbers") &&
+        await page.isChecked("#expandTab") && await page.isVisible(".ime-gutter"));
+  await setDoc("Makefile:", 0);
+  await ex("set nu! noet");
+  check("命令关行号和展开 Tab，同步工具栏", !(await page.isChecked("#lineNumbers")) &&
+        !(await page.isChecked("#expandTab")) && !(await page.isVisible(".ime-gutter")));
+  await page.keyboard.press("o");
+  await page.keyboard.press("Tab");
+  check(":set noet 生成 Makefile 所需的制表符", await value() === "Makefile:\n\t", JSON.stringify(await value()));
+  await page.keyboard.press("Escape");
+  await ex("set ts=8");
+  check("ts 不可修改", (await popupText()).includes("ts=4 sw=4") && await page.evaluate(() =>
+    getComputedStyle(document.querySelector("#editor")).tabSize === "4"));
+  await page.check("#lineNumbers");
+  await page.check("#expandTab");
+  await ex("set");
+  check("工具栏修改反映到 :set，行号已恢复", (await popupText()).includes("number expandtab ts=4 sw=4") &&
+    await page.isVisible(".ime-gutter") && await page.locator(".ime-gutter > div").count() === 2);
+  await setDoc("中x", 0);
+  await page.keyboard.press("Shift+a");
+  await page.keyboard.press("Tab");
+  check("中文和英文混排时 Tab 补到第 4 列", await value() === "中x ", await value());
+  await page.keyboard.press("Escape");
+
+  await setDoc("abcd\n\tZ\n1234", 1);
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("jj");
+  check("穿过 Tab 的块选保留左右空白", await page.evaluate(() => {
+    const row = document.querySelectorAll(".ime-selection")[1];
+    return row && row.style.getPropertyValue("--trim-left") === "1ch" &&
+      row.style.getPropertyValue("--trim-right") === "2ch";
+  }));
+  await page.keyboard.press("d");
+  check("矩形删除仅移除一个 Tab 显示列", await value() === "acd\n   Z\n134", await value());
+  await page.keyboard.press("u");
+  check("撤销恢复真实 Tab", await value() === "abcd\n\tZ\n1234");
+
+  await setDoc("abc\n123\nXYZ", 1);
+  await page.keyboard.press("Control+v");
+  await page.keyboard.type("jj");
+  const pasteText = text => page.evaluate(str => {
+    const event = new Event("paste", {bubbles: true, cancelable: true});
+    Object.defineProperty(event, "clipboardData", {value: {getData: () => str}});
+    return !document.querySelector("#editor").dispatchEvent(event);
+  }, text);
+  check("多行粘贴到矩形选区，按行分配", await pasteText("一\r\n二\r\n三\r\n") &&
+    await value() === "a一c\n1二3\nX三Z", await value());
+  await page.keyboard.type("ugg");
+  await page.keyboard.press("Shift+v");
+  await page.keyboard.press("j");
+  check("整行粘贴保留下一行", await pasteText("替换") && await value() === "替换\nXYZ");
+  await page.keyboard.press("u");
+  check("整行粘贴一次撤销", await value() === "abc\n123\nXYZ");
+
+  // 量实际的候选框位置，与编辑区、滚动、可用视口核对。
+  const popupBox = () => page.evaluate(() => {
+    const a = document.querySelector("#editor");
+    const t = a.getBoundingClientRect(), p = document.querySelector(".ime-popup").getBoundingClientRect();
+    const style = getComputedStyle(a);
+    const lh = parseFloat(style.lineHeight);
+    return {x: p.left, y: p.top, bottom: p.bottom, right: p.right, h: p.height, lh,
+      firstX: t.left + parseFloat(style.paddingLeft), firstY: t.top + parseFloat(style.paddingTop),
+      lastY: t.bottom - parseFloat(style.paddingBottom), w: innerWidth, viewportH: innerHeight};
+  });
+  await setDoc("", 0);
+  await page.keyboard.type("ini");
+  const firstPopup = await popupBox();
+  check("首行候选紧贴光标下方", Math.abs(firstPopup.x - firstPopup.firstX) < 3 &&
+    Math.abs(firstPopup.y - firstPopup.firstY - firstPopup.lh) < 6, JSON.stringify(firstPopup));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await setDoc("abcdef\n".repeat(50) + "x".repeat(190), 0);
+  await page.keyboard.press("Shift+g");
+  await page.keyboard.press("Shift+a");
+  await page.keyboard.type("ni");
+  const lastPopup = await popupBox();
+  check("滚动折行后仍在光标附近，右边不越界", lastPopup.h > 0 &&
+    lastPopup.right <= lastPopup.w && lastPopup.bottom <= lastPopup.viewportH &&
+    Math.min(Math.abs(lastPopup.bottom - lastPopup.lastY + lastPopup.lh),
+             Math.abs(lastPopup.y - lastPopup.lastY)) < 8, JSON.stringify(lastPopup));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await setDoc("", 0);
+
 
   // ---------- 12.5 虚拟键盘（桌面“开”档，合成 pointer 事件=点按）----------
   await page.selectOption("#layout", "qwerty");
@@ -724,6 +889,24 @@ const PORT = process.env.E2E_PORT || 8971;
 
   await vkTap("ESC");
   check("ESC 回 NORMAL", (await badge()) === "NORMAL");
+  await setDoc(" a\n".repeat(45) + "末行", 0);
+  await page.keyboard.press("Shift+g");
+  await vkTap("i");
+  await vkTap("n");
+  await vkTap("i");
+  const panelTop = await page.locator(".vkb-panel").evaluate(el => el.getBoundingClientRect().top);
+  const flipped = await popupBox();
+  check("触屏键盘展开时，末行候选翻到光标上方", await popupVisible() &&
+    flipped.bottom < panelTop && Math.abs(flipped.bottom - flipped.lastY + flipped.lh) < 8,
+    JSON.stringify({panelTop, flipped}));
+  await vkTap("ESC");
+  await vkTap("ESC");
+  await setDoc("abc\ndef", 0);
+  await vkTap("Ctrl");
+  await vkTap("v");
+  await vkTap("j");
+  check("触屏 Ctrl + v 进入块选", await badge() === "VISUAL BLOCK" && (await block()).join("") === "ad");
+  await vkTap("ESC");
   await setDoc("abcd", 2);
   await vkTap("←");
   check("← 左移", (await curPos()) === 1, String(await curPos()));
@@ -781,6 +964,7 @@ const PORT = process.env.E2E_PORT || 8971;
   await setDoc("", 0);
 
   // 持久化：写内容 + 改映射草稿 → pagehide → 重载恢复
+  await ex("set nonu noet");
   await setDoc("持久化测试内容", 0);
   await page.evaluate(() => {
     document.getElementById("mappings").value = '{",draft-test": "✍"}';
@@ -790,6 +974,8 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.waitForFunction(() =>
     document.getElementById("status").textContent.includes("词典"), { timeout: 30000 });
   check("重载后编辑器内容恢复", (await value()) === "持久化测试内容", await value());
+  check("网页保留 number 和 expandtab 偏好", !(await page.isVisible(".ime-gutter")) &&
+    !(await page.isChecked("#lineNumbers")) && !(await page.isChecked("#expandTab")));
   const taVal = await page.inputValue("#mappings");
   check("重载后映射草稿恢复", taVal.includes("draft-test"), taVal);
   await setDoc("", 0);
@@ -829,6 +1015,16 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.press("Escape");
   await page.keyboard.type("0x");
   check("npm 普通模式 x", await page.inputValue("#source") === "好");
+  await page.keyboard.press("Control+v");
+  check("npm 可读出块选范围", await page.evaluate(() =>
+    JSON.stringify(window.attached.getSelectionRanges()) === "[[0,1]]" &&
+    document.querySelector(".ime-status").textContent === "VISUAL BLOCK"));
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.attached.setOption({ lineNumbers: false, expandTab: false }));
+  await page.keyboard.press("i");
+  await page.keyboard.press("Tab");
+  check("npm 关闭行号并写入真实 Tab", await page.inputValue("#source") === "\t好" &&
+    !(await page.isVisible(".ime-gutter")) && await page.evaluate(() => !window.attached.getSettings().expandTab));
   check("npm destroy 恢复 DOM、样式，重复调用安全", await page.evaluate(() => {
     window.attached.destroy();
     window.attached.destroy();
@@ -838,7 +1034,7 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.click("#source");
   await page.keyboard.press("End");
   await page.keyboard.type("x");
-  check("npm 解绑后恢复原生输入", await page.inputValue("#source") === "好x");
+  check("npm 解绑后恢复原生输入", await page.inputValue("#source") === "\t好x");
   // The app bundle and static assets live at different paths. Requiring
   // the requested URL catches a second fetch relative to the JS module.
   const assetRequests = [];

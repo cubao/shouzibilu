@@ -9,7 +9,10 @@ const char* Editor::ModeName() const {
   switch (mode_) {
     case Mode::Insert: return "INSERT";
     case Mode::Visual: return "VISUAL";
+    case Mode::VisualLine: return "VISUAL LINE";
+    case Mode::VisualBlock: return "VISUAL BLOCK";
     case Mode::Search: return "SEARCH";
+    case Mode::Command: return "COMMAND";
     default: return "NORMAL";
   }
 }
@@ -19,16 +22,13 @@ View Editor::Highlight() const {
   return highlight_ ? View(last_search_) : View();
 }
 
-Range Editor::Selection() const {
-  if (mode_ == Mode::Visual)
-    return {std::min(pos_, anchor_), std::min(text_.size(), std::max(pos_, anchor_) + 1)};
-  if (mode_ == Mode::Insert && selection_end_ > pos_) return {pos_, selection_end_};
-  return {pos_, pos_};
-}
-
 void Editor::Configure(Options opts) {
   if (opts.vim != options_.vim) {
     if (mode_ == Mode::Search) pos_ = origin_;
+    block_insert_.reset();
+    command_.clear();
+    message_.clear();
+    column_.reset();
     mode_ = opts.vim ? Mode::Normal : Mode::Insert;
     grouping_ = highlight_ = false;
     op_ = waiting_ = 0;
@@ -41,13 +41,16 @@ void Editor::Configure(Options opts) {
 
 void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backwards) {
   CancelComposition();
+  block_insert_.reset();
+  command_.clear();
+  message_.clear();
+  if (mode_ == Mode::Command || mode_ == Mode::Search) mode_ = Mode::Normal;
   column_.reset();
   op_ = waiting_ = 0;
   grouping_ = false;
   if (text && *text != text_) {
     Replace({0, text_.size()}, *text);
     grouping_ = false;
-    if (mode_ == Mode::Search) mode_ = Mode::Normal;
     highlight_ = false;
   }
   pos_ = std::min(start, text_.size());
@@ -60,7 +63,7 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
     anchor_ = pos_;
     pos_ = end - 1;
     if (backwards) std::swap(pos_, anchor_);
-  } else if (mode_ == Mode::Visual) {
+  } else if (IsVisual()) {
     mode_ = Mode::Normal;
   }
 }
@@ -93,6 +96,7 @@ void Editor::Insert(View value) {
     search_ += value;
     Preview();
   } else {
+    if (block_insert_ && value.find('\n') != View::npos) block_insert_.reset();
     auto r = Selection();
     Replace(r, value);
     pos_ = r.start + value.size();
@@ -100,11 +104,28 @@ void Editor::Insert(View value) {
 }
 
 void Editor::Paste(View text) {
+  if (text.empty()) return;
+  if (mode_ == Mode::Command) {
+    if (text.find_first_of(U"\r\n") == View::npos) command_ += text;
+    return;
+  }
   CancelComposition();
   op_ = waiting_ = 0;
   if (mode_ != Mode::Insert) grouping_ = false;
+  if (mode_ == Mode::VisualBlock) {
+    PasteBlock(Rectangle(), text);
+    return;
+  }
+  if (mode_ == Mode::VisualLine) {
+    auto r = Selection();
+    if (text.back() != '\n') r.end = End(std::max(pos_, anchor_));
+    Replace(r, text);
+    pos_ = Clamp(r.start);
+    mode_ = Mode::Normal;
+    return;
+  }
   Insert(text);
-  if (mode_ == Mode::Visual) mode_ = Mode::Normal;
+  if (IsVisual()) mode_ = Mode::Normal;
   if (mode_ == Mode::Normal) pos_ = Clamp(pos_);
 }
 
@@ -119,10 +140,12 @@ void Editor::Escape() {
     highlight_ = false;
   } else if (mode_ == Mode::Insert) {
     if (!options_.vim) return;
+    FinishBlockInsert();
     if (pos_ > Start(pos_)) --pos_;
   } else if (mode_ == Mode::Normal) {
     highlight_ = false;
   }
+  command_.clear();
   selection_end_ = 0;
   mode_ = Mode::Normal;
   pos_ = Clamp(pos_);
@@ -132,13 +155,15 @@ void Editor::Escape() {
 }
 
 void Editor::Key(const std::string& key, Engine& engine) {
+  if (key == "Ctrl+Space") return;  // reserved for the system input source
+  message_.clear();
   if (key == "Escape" || key == "Ctrl+[" || key == "Ctrl+C") {
     Escape();
     return;
   }
-  // Shift is a completed tap, never a modifier press. Neither Normal nor
+  // A completed tap, never a modifier press. Neither Normal nor
   // Visual (including pending r/f/text objects) can enter composition.
-  if (key == "Shift" || key == "Ctrl+Space") {
+  if (key == "Control" || key == "Shift" || key == "F2") {
     if (mode_ == Mode::Search || mode_ == Mode::Insert) {
       if (mode_ == Mode::Search && !ime_.raw.empty()) Raw();
       CancelComposition();
@@ -146,13 +171,23 @@ void Editor::Key(const std::string& key, Engine& engine) {
     }
     return;
   }
-  if (key != "j" && key != "k" && key != "ArrowUp" && key != "ArrowDown") column_.reset();
+  if (mode_ == Mode::Command) {
+    CommandKey(key);
+    return;
+  }
+  if (key == "Ctrl+V") {
+    if (mode_ != Mode::Insert && mode_ != Mode::Search) ToggleVisual(Mode::VisualBlock);
+    return;
+  }
+  bool vertical = key == "ArrowUp" || key == "ArrowDown" ||
+                  (mode_ != Mode::Insert && (key == "j" || key == "k"));
   if (mode_ == Mode::Insert || mode_ == Mode::Search) {
     InputKey(key, engine);
   } else {
     grouping_ = false;
     NormalKey(key);
   }
+  if (!vertical && mode_ != Mode::VisualBlock) column_.reset();
 }
 
 void Editor::StartInsert(char32_t cmd) {
@@ -167,6 +202,27 @@ void Editor::StartInsert(char32_t cmd) {
   mode_ = Mode::Insert;
 }
 
+// Re-encode only the whitespace changed by > or <. Preserve a 4-cell
+// shift even when the left edge of a rectangle isn't a tab stop.
+Text Editor::ShiftIndent(size_t& start, size_t column, bool right) const {
+  size_t end = column;
+  while (start < text_.size() && (text_[start] == ' ' || text_[start] == '\t'))
+    end += Width(text_[start++], end);
+  if (right)
+    end += kShiftWidth;
+  else
+    end -= std::min(kShiftWidth, end - column);
+  Text indent;
+  if (!options_.expand_tab) {
+    while (column + Width('\t', column) <= end) {
+      indent += '\t';
+      column += Width('\t', column);
+    }
+  }
+  indent.append(end - column, ' ');
+  return indent;
+}
+
 void Editor::Operate(char32_t op, Range r, bool linewise) {
   // A linewise range excludes the final terminator. Removing the last
   // line consumes its preceding newline instead. cc leaves an empty line.
@@ -177,14 +233,7 @@ void Editor::Operate(char32_t op, Range r, bool linewise) {
     Text result;
     for (size_t i = a; i <= b;) {
       size_t end = End(i);
-      if (op == '>' && end > i) result += options_.indent;
-      if (op == '<') {
-        size_t skip = 0;
-        while (skip < options_.indent.size() && i + skip < end &&
-               text_[i + skip] == options_.indent[skip])
-          ++skip;
-        i += skip;
-      }
+      if (end > i) result += ShiftIndent(i, 0, op == '>');
       result.append(text_, i, end - i);
       if (end == b) break;
       result += '\n';
@@ -194,6 +243,7 @@ void Editor::Operate(char32_t op, Range r, bool linewise) {
     pos_ = Clamp(First(a));
     return;
   }
+  block_register_.clear();
   register_ = text_.substr(r.start, r.end - r.start);
   linewise_ = linewise;
   if (op == 'y') {
@@ -217,7 +267,10 @@ void Editor::Operate(char32_t op, Range r, bool linewise) {
 }
 
 void Editor::Put(bool after) {
-  if (linewise_) {
+  if (!block_register_.empty()) {
+    size_t at = pos_ + (after && pos_ < End(pos_));
+    PutBlock(Start(pos_), Column(at), block_register_, register_width_);
+  } else if (linewise_) {
     auto at = after ? End(pos_) : Start(pos_);
     Replace({at, at}, after ? U"\n" + register_ : register_ + U"\n");
     pos_ = Clamp(First(at + after));
@@ -239,11 +292,15 @@ void Editor::Join(bool space) {
 }
 
 void Editor::NormalKey(const std::string& key) {
-  const bool visual = mode_ == Mode::Visual;
+  const bool visual = IsVisual();
   Text literal = Decode(key);
   char32_t c = literal.size() == 1 ? literal.front() : 0;
   auto wait = std::exchange(waiting_, 0);
   if (wait == 'r') {
+    if (visual) {
+      if (c) ReplaceVisual(c);
+      return;
+    }
     if (key == "Enter") c = '\n';
     if (c && pos_ < End(pos_)) {
       Replace({pos_, pos_ + 1}, Text(1, c));
@@ -256,6 +313,7 @@ void Editor::NormalKey(const std::string& key) {
     auto op = std::exchange(op_, 0);
     auto r = Object(c, wait == 'a');
     if (r && visual && r->end > r->start) {
+      mode_ = Mode::Visual;
       anchor_ = r->start;
       pos_ = r->end - 1;
     } else if (r && op)
@@ -292,6 +350,10 @@ void Editor::NormalKey(const std::string& key) {
   if (key == "ArrowDown") c = 'j';
   if (key == "Home") c = '0';
   if (key == "End") c = '$';
+  if (mode_ == Mode::VisualBlock && c && View(U"hl0^$wbe%gfFtT").find(c) != View::npos) {
+    column_.reset();
+    block_to_end_ = c == '$';
+  }
   if (op_ && c == op_) {
     Operate(std::exchange(op_, 0), {Start(pos_), End(pos_)}, true);
     return;
@@ -342,26 +404,12 @@ void Editor::NormalKey(const std::string& key) {
     op_ = 0;
     return;
   }
+  if (c == 'v' || c == 'V') {
+    ToggleVisual(c == 'V' ? Mode::VisualLine : Mode::Visual);
+    return;
+  }
   if (visual) {
-    auto r = Selection();
-    switch (c) {
-      case 'v': Escape(); break;
-      case 'x':
-      case 'd':
-      case 'c':
-      case 'y':
-      case '>':
-      case '<': Operate(c == 'x' ? 'd' : c, r, false); break;
-      case '*':
-        last_search_ = text_.substr(r.start, r.end - r.start);
-        last_backwards_ = false;
-        highlight_ = true;
-        mode_ = Mode::Normal;
-        pos_ = r.start;
-        Find(last_search_, pos_, false);
-        break;
-      default: break;
-    }
+    VisualKey(c);
     return;
   }
   switch (c) {
@@ -384,9 +432,9 @@ void Editor::NormalKey(const std::string& key) {
     case 'P': Put(c == 'p'); break;
     case 'u': UndoLast(); break;
     case 'J': Join(true); break;
-    case 'v':
-      anchor_ = pos_;
-      mode_ = Mode::Visual;
+    case ':':
+      mode_ = Mode::Command;
+      command_ = U":";
       break;
     case '/':
     case '?':

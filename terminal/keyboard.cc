@@ -2,11 +2,18 @@
 // https://sw.kovidgoyal.net/kitty/keyboard-protocol/
 #include "keyboard.h"
 
+#ifdef __APPLE__
+#include <CoreGraphics/CGEventSource.h>
+
+#include "modifier.h"
+#endif
+
 #include <poll.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <charconv>
+#include <cstdlib>
 #include <utility>
 
 #include "utf8.h"
@@ -31,11 +38,11 @@ std::string Key(int code, int mods = 0) {
   if (mods & (2 | 8 | 16 | 32)) return {};  // Alt/Super/... are not text.
   if (mods & 4) {
     if (code == 'c' || code == '[') return "Escape";
-    if (code == ' ' || code == '@') return "Ctrl+Space";
+    if (code == 'v' && !(mods & 1)) return "Ctrl+V";
     return {};
   }
   switch (code) {
-    case 0: return "Ctrl+Space";
+    case 22: return "Ctrl+V";
     case 3:
     case 27: return "Escape";
     case 8:
@@ -47,7 +54,32 @@ std::string Key(int code, int mods = 0) {
   if (code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xf8ff)) return {};
   return Encode(Text(1, static_cast<char32_t>(code)));
 }
+#ifdef __APPLE__
+ModifierSample Sample() {
+  constexpr auto source = kCGEventSourceStateHIDSystemState;
+  auto flags = CGEventSourceFlagsState(source) &
+               (kCGEventFlagMaskShift | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate |
+                kCGEventFlagMaskCommand | kCGEventFlagMaskSecondaryFn);
+  auto mask = !flags                             ? ModifierSample::None
+              : flags == kCGEventFlagMaskShift   ? ModifierSample::Shift
+              : flags == kCGEventFlagMaskControl ? ModifierSample::Control
+                                                 : ModifierSample::Chord;
+  auto count = [](CGEventType type) { return CGEventSourceCounterForEventType(source, type); };
+  return {mask, count(kCGEventFlagsChanged),
+          count(kCGEventKeyDown) + count(kCGEventLeftMouseDown) + count(kCGEventRightMouseDown)};
+}
+#endif
 }  // namespace
+
+Keyboard::Keyboard() {
+#ifdef __APPLE__
+  auto term = std::getenv("TERM_PROGRAM");
+  local_modifiers_ = term && std::string_view(term) == "Apple_Terminal" &&
+                     !std::getenv("SSH_CONNECTION") && !std::getenv("SSH_TTY") &&
+                     !std::getenv("TMUX") && !std::getenv("STY") &&
+                     tcgetpgrp(STDIN_FILENO) == getpgrp();
+#endif
+}
 
 int Keyboard::Byte(int timeout) {
   if (!pending_.empty()) {
@@ -57,25 +89,41 @@ int Keyboard::Byte(int timeout) {
   }
   pollfd fd{STDIN_FILENO, POLLIN, 0};
   int ready = poll(&fd, 1, timeout);
-  if (!ready || (ready < 0 && errno == EINTR)) return -2;
+  if (!ready) return -2;
+  if (ready < 0 && errno == EINTR) return -3;
   unsigned char ch;
   return ready > 0 && read(STDIN_FILENO, &ch, 1) == 1 ? ch : -1;
 }
 
 Event Keyboard::Csi(const std::string& params, char final) {
+  if (final == 'I' || final == 'O') {
+    focused_ = final == 'I';
+    modifier_ = 0;
+    return {};
+  }
+  if (final == 'u') local_modifiers_ = false;  // native reports take priority
   std::string_view parts(params);
   auto codes = Take(parts, ';');
   auto modifiers = Take(parts, ';');
   int code = Number(Take(codes, ':'));
   int mods = Number(Take(modifiers, ':'), 1) - 1;
   int action = Number(modifiers, 1);  // 1 press, 2 repeat, 3 release
-  if (final == 'u' && (code == 57441 || code == 57447)) {
-    if (action == 3) return {std::exchange(shift_, 0) == code ? "Shift" : "", {}};
-    if (action == 1) shift_ = !shift_ && !(mods & 62) ? code : 0;
+  // A tap is a matching press/release with no other key between them.
+  // Ignore Caps/Num Lock state. A chord cancels both modifier taps.
+  const bool shift = code == 57441 || code == 57447;
+  const bool control = code == 57442 || code == 57448;
+  if (final == 'u' && (shift || control)) {
+    const bool alone = !(mods & (shift ? 62 : 59));
+    if (action == 3) {
+      if (std::exchange(modifier_, 0) == code && alone) return {shift ? "Shift" : "Control", {}};
+    } else if (action == 1)
+      modifier_ = !modifier_ && alone ? code : 0;
     return {};
   }
+  modifier_ = 0;
   if (action == 3) return {};
-  shift_ = 0;
+  if (action == 2 && ((final == 'u' && (mods & 4)) || final == 'Q' || (final == '~' && code == 12)))
+    return {};
   if (final == 'u') {
     if (!code) return {};
     if (mods & 4) return {Key(code, mods), {}};
@@ -104,9 +152,11 @@ Event Keyboard::Csi(const std::string& params, char final) {
       case 3: return {"Delete", {}};
       case 5: return {"PageUp", {}};
       case 6: return {"PageDown", {}};
+      case 12: return {"F2", {}};
     }
   }
   switch (final) {
+    case 'Q': return {"F2", {}};
     case 'A': return {"ArrowUp", {}};
     case 'B': return {"ArrowDown", {}};
     case 'C': return {"ArrowRight", {}};
@@ -128,6 +178,7 @@ Event Keyboard::Escape() {
     if (b >= 0) pending_.push_front(b);
   }
   if (next != '[') {
+    modifier_ = 0;
     if (next >= 0) pending_.push_front(next);
     return {"Escape", {}};
   }
@@ -137,6 +188,10 @@ Event Keyboard::Escape() {
     if (b < 0) {
       pending_.push_front(next);
       return {"Escape", {}};
+    }
+    if (b == '[' && params.empty()) {  // Linux console F1..F5: CSI [ A..E
+      modifier_ = 0;
+      return {Byte(50) == 'B' ? "F2" : "", {}};
     }
     if (b >= 0x40 && b <= 0x7e) return Csi(params, static_cast<char>(b));
     params += static_cast<char>(b);
@@ -170,13 +225,25 @@ Event Keyboard::ReadPaste() {
   return {"Paste", std::move(normalized)};
 }
 
-Event Keyboard::Read() {
+Event Keyboard::Read([[maybe_unused]] bool accepts_taps) {
   if (pasting_) return ReadPaste();
-  int ch = Byte();
+  int ch;
+#ifdef __APPLE__
+  // Sample only while this local, foreground Terminal.app pane waits for
+  // Insert/Search input. Any byte, focus change or interrupt ends the tap.
+  if (local_modifiers_ && focused_ && accepts_taps && tcgetpgrp(STDIN_FILENO) == getpgrp()) {
+    ModifierTap tap(Sample());
+    while ((ch = Byte(16)) == -2) {
+      auto key = tap.Update(Sample());
+      if (!key.empty()) return {key, {}};
+    }
+  } else
+#endif
+    ch = Byte();
   if (ch == -1) return {"EOF", {}};
   if (ch < 0) return {};
   if (ch == 27) return Escape();
-  shift_ = 0;
+  modifier_ = 0;
   if (ch < 128) return {Key(ch), {}};
   if (ch < 0xc2 || ch > 0xf4) return {};
   std::string utf8(1, static_cast<char>(ch));

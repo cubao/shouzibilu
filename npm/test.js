@@ -65,6 +65,19 @@ function assert(cond, msg) {
   editor.step({ key: "0" });
   state = editor.step({ key: "x" });
   assert(state.text === "好" && !state.composition, "普通模式不经过拼音");
+  state = editor.step({ text: "😀X\n中Y\n𠀀Z", start: 0, key: "V" });
+  assert(state.mode === "VISUAL LINE" && state.end === 4, "V 选择完整行及换行符");
+  for (const key of ["Ctrl+V", "j", "j"]) state = editor.step({key});
+  assert(state.mode === "VISUAL BLOCK" &&
+    JSON.stringify(state.ranges) === "[[0,2],[4,5],[7,9]]", "块选 UTF-16 偏移");
+  assert(editor.step({key: "x"}).text === "X\nY\nZ", "删除选中的列");
+  for (const key of [...":set nu! noet", "Enter"]) state = editor.step({key});
+  assert(!state.lineNumbers && !state.expandTab, "行号和 expandtab 设置");
+  editor.step({key: "i"});
+  editor.step({key: "Control"});
+  state = editor.step({key: "Tab"});
+  assert(state.text === "\tX\nY\nZ" && state.english, "单按 Control 和真 Tab");
+  editor.step({key: "Escape"});
   const longText = "中文".repeat(100000);
   state = editor.step({ text: longText, start: 0, key: "x" });
   assert(state.text === longText.slice(1), "长文档经堆传递，不占 ccall 栈");

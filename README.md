@@ -3,7 +3,7 @@
 > 家贫，无从致书以观，每假借于藏书之家，手自笔录，计日以还。
 > —— 明·宋濂《送东阳马生序》
 
-**szvim** 是一个内置中文输入法的精简模态编辑器。按 `i` 写中文，单按 Shift 切换英文，
+**szvim** 是一个内置中文输入法的精简模态编辑器。按 `i` 写中文，单按 Control 或 Shift 切换英文，
 按 Esc 回到 Normal，直接用 `hjkl`、`diw`、`f`、`r` 等命令。
 即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
@@ -33,13 +33,16 @@ cmake --build build/cmake --parallel
 1. 把系统输入源切到英文，打开一个新文件。启动时处于 Normal。
 2. 按 `i`，输入 `nihao`，按空格。再输入一次 `nihao` 和空格，正文里会有「你好你好」。
 3. 按 Esc，依次按 `0vl*`。`0` 到行首，`vl` 选中「你好」，`*` 跳到下一处。用 `n` 和 `N` 来回查找。
-4. 按 `A` 到行尾插入，单按 Shift 切到英文，写几个字母。按 Esc，输入 `:wq` 并回车保存退出。
+4. 按 `A` 到行尾插入，单按 Control 切到英文，写几个字母。按 Esc，输入 `:wq` 并回车保存退出。
 
-**终端里的 Shift** 需要终端能报告修饰键的按下与释放。szvim 启动时请求
-[kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)，退出时恢复。
-传统终端、SSH 或多路复用器可能只传字符，这时用 **Ctrl+Space** 切换。
-如果宿主系统把该组合键用于切换输入源，需要先解除快捷键冲突。网页支持单按 Shift。
-操作系统输入法若已截获按键，终端和网页都无法接收它。
+**切换中英文**　在 Insert 或 Search 中单独按下再放开 Control 或 Shift。网页和终端也都支持
+`F2`。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
+
+- 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
+- 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
+  [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
+  用于排除组合键。它不获取其他按键的内容。失焦时暂停，SSH、tmux 和 screen 中不走这条路径。
+- 如果终端或中间层只传字符，或单按没有反应，用 `F2`。系统输入法截获的文字按键仍须先切到英文输入源。
 
 | 命令或选项 | 作用 |
 |---|---|
@@ -67,14 +70,37 @@ cmake --build build/cmake --parallel
 | 文本对象 | `iw aw`、引号、括号，含中文弯引号、（）【】《》「」。例如 `ci"`、`da(` |
 | 删除、粘贴、撤销 | `x p P u`，一次插入含组词作为一组撤销 |
 | 合并和替换 | `J` 补空格合并下一行，`gJ` 直接合并，`r` 加字符替换，`r` 加回车拆行 |
-| 选择 | `v` 开始字符选择，可反向移动或用 `viw`。`d c y x > <` 对选区生效，`v` 或 Esc 退出 |
+| 选择 | `v` 按字符、`V` 按整行、`Ctrl+V` 按矩形块。`o` 交换两端，重复当前选择键或按 Esc 退出 |
+| 选区操作 | `d x` 删除、`c` 修改、`y` 复制、`p P` 粘贴、`r` 替换、`> <` 缩进。块选还可用 `I A` 批量插入 |
 | 选区搜索 | Visual 下 `*` 按原文搜索，含中文、跨行和 `.*` 等字面字符。自动回绕，`n N` 继续 |
 | 输入搜索 | `/` 向前、`?` 反向，支持拼音选词和英文直输。实时跳转、高亮，回车接受，Esc 取消 |
 | 取消 | Esc、`Ctrl+[`、`Ctrl+C` 等效。Normal 下清除高亮，仍可用 `n N` 找回 |
 
-范围刻意保持精简，只有单缓冲区、字符选择和字面搜索。没有宏、计数、`.` 重复、正则、
+**行选**　`Vjd` 删除当前行及下一行。`Vky` 复制当前行及上一行，再用 `p` 粘到当前行下方。
+
+**块选**　`Ctrl+V` 后用 `hjkl` 框选，`I` 在各行左边插入，`A` 在右边追加。也可用 `$A`
+追加到各行末尾。先在第一行输入中文或英文，上屏后按 Esc 应用到其余行，`u` 一次撤销整次修改。
+块选按显示列计算，汉字按完整字符处理。选区边界落在 Tab 内时，编辑会把接触到的 Tab 拆成空格，
+保留选区以外的列。网页插入模式保留 `Ctrl+V` 的粘贴行为。
+
+范围刻意保持精简，支持单缓冲区和字面搜索。没有宏、计数、`.` 重复、正则、
 语法高亮或 Tree-sitter。核心按 Unicode 码点移动，扩展汉字和单码点 emoji 不会被拆成两个代理单元。
 组合音标、ZWJ 表情等多码点字形可能需要多次移动。
+
+### 行号与缩进
+
+Normal 下输入命令后按回车。网页也可以点工具栏的「行号」和「展开 Tab」。
+网页记住这两个开关，终端设置只影响当前会话。
+
+| 命令 | 效果 |
+|---|---|
+| `:set nu!` 或 `:set number!` | 切换行号，默认开启。`:set nu` 开，`:set nonu` 关 |
+| `:set noet` 或 `:set noexpandtab` | Tab 和缩进写入制表符，适合 Makefile 的命令行 |
+| `:set et` 或 `:set expandtab` | 恢复默认，Tab 用空格补到下一个 4 列制表位 |
+| `:set et!` | 切换是否展开 Tab |
+| `:set` | 显示当前设置。`tabstop` 和 `shiftwidth` 固定为 4 |
+
+修改开关只影响接下来的按键，不改写文件中已有的 Tab 或空格。
 
 ### Insert 与 Search
 
@@ -82,7 +108,7 @@ cmake --build build/cmake --parallel
 - 预编辑时 `← → Home End` 在音节边界间移动，只查光标前的前缀。选完前缀可以接着选余下的字。
   Insert 会学习选词和分段组成的新词，搜索不会改变词频。
 - `, .` 或 PageUp / PageDown 翻页。其余标点先提交首选。Shift 加字母提交首选并写入大写字母。
-- 单按 Shift 或 `Ctrl+Space` 切换中英文。Esc 先清掉未提交的拼音，再按一次回到 Normal。
+- 单按 Control、Shift 或 `F2` 切换中英文。Esc 先清掉未提交的拼音，再按一次回到 Normal。
 - Insert 中在文首或空白后输入 `,check` 再按空格可写入 ✅。普通逗号后跟空格不会打开动态词。
 
 ## Python 和 pip
@@ -111,8 +137,10 @@ saved = e.dump_user()
 ```
 
 `Editor(text="", ziranma=False, lm=True, config=None)` 接受初始正文与引擎配置。
-`key` 一次接收一个字符或命名按键（如 `"Shift"`、`"ArrowLeft"`），`paste` 直接写入字符串。
-`selection` 为左闭右开的码点区间。`query`、`segment` 分别给出候选与音节边界。
+`key` 一次接收一个字符或命名按键（如 `"Control"`、`"Ctrl+V"`、`"ArrowLeft"`），`paste` 直接写入字符串。
+`selection` 为左闭右开的码点区间。块选时它折叠在光标处，`ranges` 给出每行的选区。
+`line_numbers` 与 `expand_tab` 返回当前开关，`command` 和 `message` 是正在输入的命令与反馈。
+`query`、`segment` 分别给出候选与音节边界。
 下次创建时传入 `config={"user_freq": saved}` 可恢复学习记录。
 
 ## 网页和 npm
@@ -159,7 +187,7 @@ C 接口和生命周期见 [c_api.h](naive_pinyin/include/naive_pinyin/c_api.h)�
 
 ```sh
 make test                 # 原生单元测试
-make vim-test             # 真实进程和伪终端，含读写、Shift 协议和退出恢复
+make vim-test             # 真实进程和伪终端，含读写、修饰键、块选、浮窗定位和退出恢复
 make vim-dist             # 把单文件程序及许可打包到 dist/
 make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
@@ -169,6 +197,7 @@ make wasm smoke           # 需 em++，构建并用 Node 验证
 make npm-test             # 组装 npm/ 并验证引擎和编辑会话
 make npm-pack             # 自测通过后在 dist/ 生成 .tgz
 make e2e                  # Playwright + Chromium，缺依赖时会跳过
+E2E_BROWSER=webkit make e2e   # 同一组测试也能用 firefox 或 webkit
 make pip-test             # uv 构建 sdist、wheel，并在隔离环境安装测试
 make macos                # 只构建 macOS 系统输入法
 ```

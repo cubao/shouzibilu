@@ -34,6 +34,16 @@ NB_MODULE(_core, m) {
                      auto r = s.editor.Selection();
                      return std::make_pair(r.start, r.end);
                    })
+      .def_prop_ro("ranges",
+                   [](Session& s) {
+                     std::vector<std::pair<size_t, size_t>> ranges;
+                     for (auto r : s.editor.SelectionRanges()) ranges.emplace_back(r.start, r.end);
+                     return ranges;
+                   })
+      .def_prop_ro("line_numbers", [](Session& s) { return s.editor.options().line_numbers; })
+      .def_prop_ro("expand_tab", [](Session& s) { return s.editor.options().expand_tab; })
+      .def_prop_ro("command", [](Session& s) { return Encode(s.editor.command()); })
+      .def_prop_ro("message", [](Session& s) { return Encode(s.editor.message()); })
       .def_prop_ro("mode", [](Session& s) { return s.editor.ModeName(); })
       .def_prop_ro("english", [](Session& s) { return s.editor.english(); })
       .def_prop_ro("composition", [](Session& s) { return s.editor.composition().raw; })

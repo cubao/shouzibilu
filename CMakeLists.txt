@@ -11,7 +11,7 @@ endif()
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS naive_pinyin/src/*.cc)
 add_library(szvim_core STATIC
   ${ENGINE_SOURCES}
-  editor/editor.cc editor/input.cc editor/motion.cc
+  editor/editor.cc editor/input.cc editor/motion.cc editor/command.cc editor/visual.cc
   terminal/document.cc terminal/keyboard.cc terminal/native.cc
   terminal/screen.cc terminal/terminal.cc terminal/resources.S)
 set_target_properties(szvim_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -24,6 +24,10 @@ set_property(SOURCE terminal/resources.S PROPERTY COMPILE_DEFINITIONS
   "SZ_ZIRANMA=\"${CMAKE_CURRENT_SOURCE_DIR}/wasm/ziranma.json\"")
 set_property(SOURCE terminal/resources.S PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin;${CMAKE_CURRENT_SOURCE_DIR}/wasm/ziranma.json")
+
+if(APPLE)
+  target_link_libraries(szvim_core PUBLIC "-framework CoreGraphics")
+endif()
 
 if(SKBUILD)
   find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)

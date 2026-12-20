@@ -11,7 +11,8 @@ struct Event {
 
 class Keyboard {
  public:
-  Event Read();
+  Keyboard();
+  Event Read(bool accepts_taps);
 
  private:
   int Byte(int timeout = -1);
@@ -21,6 +22,7 @@ class Keyboard {
   bool pasting_ = false;
   std::string paste_;
   std::deque<int> pending_;
-  int shift_ = 0;
+  int modifier_ = 0;
+  bool local_modifiers_ = false, focused_ = true;
 };
 }  // namespace szvim

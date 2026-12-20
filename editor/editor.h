@@ -3,28 +3,30 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "columns.h"
 #include "engine.h"
-#include "utf8.h"
 
 namespace szvim {
 using Engine = naive_pinyin::EngineImpl;
 using Candidate = naive_pinyin::MatchCandidate;
 
-enum class Mode { Normal, Insert, Visual, Search };
+enum class Mode { Normal, Insert, Visual, VisualLine, VisualBlock, Search, Command };
 
 struct Range {
-  size_t start, end;  // half-open, even for reversed selections
+  size_t start, end;                     // half-open, even for reversed selections
+  size_t trim_left = 0, trim_right = 0;  // unselected cells at a block edge inside a Tab
 };
 
 struct Options {
   bool vim = true;
-  Text indent = U"    ";
+  bool line_numbers = true, expand_tab = true;
   std::string punct = "zh";
   std::string paging = ",.";
   std::map<std::string, std::string> mappings = {
@@ -59,10 +61,20 @@ class Editor {
   Mode mode() const { return mode_; }
   const char* ModeName() const;
   bool english() const { return english_; }
-  bool pending() const { return op_ || waiting_; }
+  bool IsVisual() const {
+    return mode_ == Mode::Visual || mode_ == Mode::VisualLine || mode_ == Mode::VisualBlock;
+  }
   const Text& text() const { return text_; }
   size_t cursor() const { return pos_; }
+  // DOM selections are contiguous. A block uses a collapsed caret and one range per row.
   Range Selection() const;
+  std::vector<Range> SelectionRanges() const;
+  bool Reversed() const { return IsVisual() && pos_ < anchor_; }
+  const Text& command() const { return command_; }
+  const Text& message() const { return message_; }
+  void SetFileCommandHandler(std::function<void(View)> handler) {
+    file_command_ = std::move(handler);
+  }
   const Composition& composition() const { return ime_; }
   const Text& search() const { return search_; }
   bool backwards() const { return backwards_; }
@@ -87,12 +99,33 @@ class Editor {
   void UndoLast();
   void Insert(View value);
   void NormalKey(const std::string& key);
+  void CommandKey(const std::string& key);
+  void SetOptions(View args);
+  Text ShiftIndent(size_t& start, size_t column, bool right) const;
   void Operate(char32_t op, Range range, bool linewise);
   void Put(bool after);
   void Join(bool space);
   void StartInsert(char32_t cmd);
   void Escape();
 
+  void ToggleVisual(Mode target);
+  void VisualKey(char32_t c);
+  void ReplaceVisual(char32_t c);
+  struct Block {
+    size_t left, right;
+    std::vector<Range> rows;
+  };
+  Block Rectangle() const;
+  Text RowText(Range row) const;
+  void ExpandEdges(std::vector<Range>& rows, char32_t op);
+  void OperateBlock(char32_t op, Block block);
+  void BeginBlockInsert(char32_t op, const Block& block);
+  void FinishBlockInsert();
+  void PasteBlock(Block block, std::optional<View> paste = {});
+  void PutBlock(size_t line, size_t col, const std::vector<Text>& rows, size_t width);
+
+  size_t Column(size_t pos) const;
+  size_t AtColumn(size_t start, size_t column) const;
   size_t Start(size_t pos) const;
   size_t End(size_t pos) const;
   size_t First(size_t pos) const;
@@ -120,6 +153,17 @@ class Editor {
   char32_t op_ = 0, waiting_ = 0;
   Text register_;
   bool linewise_ = false;
+  std::vector<Text> block_register_;
+  size_t register_width_ = 0;
+  bool block_to_end_ = false;
+  struct BlockInsert {
+    size_t start;
+    bool change;
+    std::vector<std::pair<size_t, size_t>> targets;  // offset, spaces to pad
+  };
+  std::optional<BlockInsert> block_insert_;
+  Text command_, message_;
+  std::function<void(View)> file_command_;
   bool english_ = false, comma_ = false;
   bool single_open_ = true, double_open_ = true;
   Composition ime_;

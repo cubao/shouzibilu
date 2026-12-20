@@ -236,4 +236,289 @@ TEST(editor, wasm_bridge_uses_utf16_and_rebinds_engine) {
   np_editor_destroy(e);
   np_destroy(ctx);
 }
+
+TEST(editor, control_taps_and_shortcuts) {
+  Fixture f(U"foo");
+  f.Key("Control");
+  f.Type(U"r");
+  f.Key("Control");
+  f.Type(U"Vi");
+  ASSERT_EQ(f.e.text(), U"Voo");
+  ASSERT(!f.e.english());
+  f.Key("Ctrl+Space");
+  f.Key("Ctrl+V");
+  ASSERT(!f.e.english() && f.e.mode() == Mode::Insert);
+  f.Key("Control");
+  ASSERT(f.e.english());
+  f.Key("F2");
+  f.Type(U"ni");
+  ASSERT_EQ(f.e.composition().raw, "ni");
+  f.Key("Ctrl+Space");
+  ASSERT_EQ(f.e.composition().raw, "ni");
+  f.Key("Control");
+  ASSERT(f.e.english() && f.e.composition().raw.empty());
+  f.Type(U"\033/");
+  f.Key("Control");
+  f.Type(U"nihao \n");
+  ASSERT_EQ(f.e.Highlight(), U"你好");
+  ASSERT(!f.e.english());
+}
+
+TEST(editor, settings_and_tab_stops) {
+  Fixture f(U"中x\nbuild:");
+  ASSERT(f.e.options().line_numbers && f.e.options().expand_tab);
+  f.Type(U"A");
+  f.Key("Tab");
+  ASSERT_EQ(f.e.text(), U"中x \nbuild:");
+  f.Key("Tab");
+  ASSERT_EQ(f.e.text(), U"中x     \nbuild:");
+  f.Type(U"\033:set nu! noet\n");
+  ASSERT(!f.e.options().line_numbers && !f.e.options().expand_tab);
+  f.Type(U":set\n");
+  ASSERT_EQ(f.e.message(), U"nonumber noexpandtab ts=4 sw=4");
+  f.Type(U":se number? et? ts? sw?\n");
+  ASSERT_EQ(f.e.message(), U"nonumber noexpandtab tabstop=4 shiftwidth=4");
+  f.Type(U":set nu sw=2\n");
+  ASSERT(!f.e.options().line_numbers && !f.e.options().expand_tab);
+  ASSERT(!f.e.message().empty());
+  f.Type(U":set ts=8\n");
+  ASSERT(!f.e.message().empty());
+  f.Type(U"Go");
+  f.Key("Tab");
+  f.e.Paste(U"echo OK");
+  f.Type(U"\033>>");
+  ASSERT_EQ(f.e.text(), U"中x     \nbuild:\n\t\techo OK");
+  f.Type(U"<<:set et number\n<<>>");
+  ASSERT(f.e.options().line_numbers && f.e.options().expand_tab);
+  ASSERT_EQ(f.e.text(), U"中x     \nbuild:\n    echo OK");
+  f.Type(U":set nonu");
+  ASSERT_EQ(f.e.command(), U":set nonu");
+  ASSERT(f.e.mode() == Mode::Command);
+  f.Key("Escape");
+  ASSERT(f.e.options().line_numbers && f.e.command().empty());
+  f.Type(U":");
+  f.Key("Backspace");
+  ASSERT(f.e.mode() == Mode::Normal);
+  f.Type(U":");
+  f.e.Paste(U"set noet\n");
+  ASSERT_EQ(f.e.command(), U":");
+  f.e.Paste(U"set invnumber invexpandtab");
+  f.Key("Enter");
+  ASSERT(!f.e.options().line_numbers && !f.e.options().expand_tab);
+}
+
+TEST(editor, visual_lines_include_empty_and_last_line) {
+  Fixture f(U"a\nbcd\n\n末行");
+  f.Type(U"jlVj");
+  ASSERT(f.e.mode() == Mode::VisualLine);
+  ASSERT_EQ(f.e.Selection().start, 2u);
+  ASSERT_EQ(f.e.Selection().end, 7u);
+  f.Type(U"o");
+  ASSERT(f.e.Reversed());
+  f.Type(U"yGp");
+  ASSERT_EQ(f.e.text(), U"a\nbcd\n\n末行\nbcd\n");
+  f.Type(U"uGVkd");
+  ASSERT_EQ(f.e.text(), U"a\nbcd");
+  f.Type(U"uggVjcnihao \033");
+  ASSERT_EQ(f.e.text(), U"你好\n\n末行");
+  f.Type(U"uggVj>");
+  ASSERT_EQ(f.e.text(), U"    a\n    bcd\n\n末行");
+  f.Type(U"uggVjv");
+  ASSERT(f.e.mode() == Mode::Visual);
+  ASSERT_EQ(f.e.Selection().end, 3u);
+  f.Type(U"VV");
+  ASSERT(f.e.mode() == Mode::Normal);
+  f.Type(U"GVggd");
+  ASSERT(f.e.text().empty());
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"a\nbcd\n\n末行");
+}
+
+TEST(editor, visual_line_and_block_star) {
+  Fixture f(U"一\n二\na\n一\n二");
+  f.Type(U"Vj*");
+  ASSERT_EQ(f.e.Highlight(), U"一\n二");
+  ASSERT_EQ(f.e.cursor(), 6u);
+  f.Key("Ctrl+V");
+  f.Key("*");
+  ASSERT_EQ(f.e.Highlight(), U"一");
+  ASSERT_EQ(f.e.cursor(), 0u);
+}
+
+TEST(editor, block_operations_and_register) {
+  Fixture f(U"abcd\n1234\nWXYZ");
+  f.Type(U"l");
+  f.Key("Ctrl+V");
+  f.Type(U"ljj");
+  auto ranges = f.e.SelectionRanges();
+  ASSERT(f.e.mode() == Mode::VisualBlock);
+  ASSERT_EQ(ranges.size(), 3u);
+  ASSERT_EQ(ranges[0].start, 1u);
+  ASSERT_EQ(ranges[1].start, 6u);
+  ASSERT_EQ(ranges[2].end, 13u);
+  ASSERT_EQ(f.e.Selection().start, f.e.Selection().end);
+  f.Key("Control");
+  ASSERT(!f.e.english());
+  f.Type(U"od");
+  ASSERT_EQ(f.e.text(), U"ad\n14\nWZ");
+  f.Type(U"P");
+  ASSERT_EQ(f.e.text(), U"abcd\n1234\nWXYZ");
+  f.Type(U"uuGll");
+  f.Key("Ctrl+V");
+  f.Type(U"khkr#");
+  ASSERT_EQ(f.e.text(), U"a##d\n1##4\nW##Z");
+  f.Type(U"uggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jlyGp");
+  ASSERT_EQ(f.e.text(), U"abcd\n1234\nWbcXYZ\n 23");
+  f.Type(U"u");
+  f.Key("Ctrl+V");
+  f.Key("Ctrl+V");
+  ASSERT(f.e.mode() == Mode::Normal);
+}
+
+TEST(editor, block_insert_change_undo_and_ime) {
+  Fixture f(U"abc\n123\n甲乙");
+  f.Key("Ctrl+V");
+  f.Type(U"jjInihao ");
+  ASSERT_EQ(f.e.text(), U"你好abc\n123\n甲乙");
+  f.Type(U"\033");
+  ASSERT_EQ(f.e.text(), U"你好abc\n你好123\n你好甲乙");
+  ASSERT_EQ(f.e.commits(), 1u);
+  f.Type(U"ugg");
+  f.Key("Ctrl+V");
+  f.Type(U"ljjchao \033");
+  ASSERT_EQ(f.e.text(), U"好c\n好3\n好乙");
+  f.Type(U"uggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jjA");
+  f.Key("Control");
+  f.Type(U"A!");
+  f.Key("Backspace");
+  f.Type(U"\033");
+  ASSERT_EQ(f.e.text(), U"abAc\n12A3\n甲A乙");
+  f.Type(U"ugg");
+  f.Key("Ctrl+V");
+  f.Type(U"jj$A;\033");
+  ASSERT_EQ(f.e.text(), U"abc;\n123;\n甲乙;");
+  f.Type(U"ugg");
+  f.Key("Ctrl+V");
+  f.Type(U"jjI");
+  f.e.Paste(U"// ");
+  f.Key("Escape");
+  ASSERT_EQ(f.e.text(), U"// abc\n// 123\n// 甲乙");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"abc\n123\n甲乙");
+}
+
+TEST(editor, block_short_lines_tabs_and_wide_text) {
+  Fixture f(U"abcd\n中xy\n\n1\n\tZ\n😀bb");
+  f.Type(U"ll");
+  f.Key("Ctrl+V");
+  f.Type(U"jjj");
+  auto rows = f.e.SelectionRanges();
+  ASSERT_EQ(rows.size(), 4u);
+  ASSERT_EQ(rows[0].start, 2u);
+  ASSERT_EQ(rows[1].start, 6u);
+  ASSERT_EQ(rows[2].start, rows[2].end);
+  ASSERT_EQ(rows[3].start, rows[3].end);
+  f.Type(U"d");
+  ASSERT_EQ(f.e.text(), U"abd\n中y\n\n1\n\tZ\n😀bb");
+  f.Type(U"uggll");
+  f.Key("Ctrl+V");
+  f.Type(U"jjjjjd");
+  ASSERT_EQ(f.e.text(), U"abd\n中y\n\n1\n   Z\n😀b");
+  f.Type(U"uggll");
+  f.Key("Ctrl+V");
+  f.Type(U"jjjI");
+  f.Key("Control");
+  f.Type(U"X\033");
+  ASSERT_EQ(f.e.text(), U"abXcd\n中Xxy\n\n1\n\tZ\n😀bb");
+  f.Type(U"uggll");
+  f.Key("Ctrl+V");
+  f.Type(U"jjjA!\033");
+  ASSERT_EQ(f.e.text(), U"abc!d\n中x!y\n   !\n1  !\n\tZ\n😀bb");
+}
+
+TEST(editor, paste_over_lines_and_blocks) {
+  Fixture f(U"abc\n123\nXYZ");
+  f.Type(U"l");
+  f.Key("Ctrl+V");
+  f.Type(U"jj");
+  f.e.Paste(U"你好");
+  ASSERT_EQ(f.e.text(), U"a你好c\n1你好3\nX你好Z");
+  f.Type(U"uggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jj");
+  f.e.Paste(U"一\n二\n三\n");
+  ASSERT_EQ(f.e.text(), U"a一c\n1二3\nX三Z");
+  f.Type(U"uggVj");
+  f.e.Paste(U"hi");
+  ASSERT_EQ(f.e.text(), U"hi\nXYZ");
+  f.Type(U"uggVjyggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jp");
+  ASSERT_EQ(f.e.text(), U"aabcc\n11233\nXYZ");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"abc\n123\nXYZ");
+}
+
+TEST(editor, block_edges_inside_a_tab_preserve_other_cells) {
+  const Text doc = U"abcd\n\tZ\n1234";
+  Fixture f(doc);
+  f.Type(U"l");
+  f.Key("Ctrl+V");
+  f.Type(U"jj");
+  auto r = f.e.SelectionRanges()[1];
+  ASSERT_EQ(r.trim_left, 1u);
+  ASSERT_EQ(r.trim_right, 2u);
+  f.Type(U"y");
+  ASSERT_EQ(f.e.text(), doc);
+  f.Key("Ctrl+V");
+  f.Type(U"jjI");
+  f.Key("Control");
+  f.Type(U"X\033");
+  ASSERT_EQ(f.e.text(), U"aXbcd\n X   Z\n1X234");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), doc);
+  f.Type(U"ggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jjA\033");
+  ASSERT_EQ(f.e.text(), doc);
+  f.Type(U"ggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jjA!\033");
+  ASSERT_EQ(f.e.text(), U"ab!cd\n  !  Z\n12!34");
+  f.Type(U"uggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jjc.\033");
+  ASSERT_EQ(f.e.text(), U"a.cd\n .  Z\n1.34");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), doc);
+  f.Type(U"ggVj>");
+  ASSERT_EQ(f.e.text(), U"    abcd\n        Z\n1234");
+  f.Type(U"ugg:set noet\nVj>");
+  ASSERT_EQ(f.e.text(), U"\tabcd\n\t\tZ\n1234");
+}
+
+TEST(editor, bridge_returns_per_row_utf16_ranges_and_settings) {
+  using nlohmann::json;
+  auto editor = np_editor_create();
+  auto ctx = np_create("{}");
+  auto step = [&](const json& request) {
+    return json::parse(np_editor_step(editor, ctx, request.dump().c_str()));
+  };
+  auto start = step({{"text", "😀A\n𠀀B\n中C"},
+                     {"start", 0},
+                     {"options", {{"lineNumbers", false}, {"expandTab", false}}}});
+  ASSERT(!start["lineNumbers"].get<bool>() && !start["expandTab"].get<bool>());
+  step({{"key", "Ctrl+V"}});
+  step({{"key", "j"}});
+  auto state = step({{"key", "j"}});
+  ASSERT_EQ(state["mode"], "VISUAL BLOCK");
+  ASSERT_EQ(state["ranges"], json::parse("[[0,2],[4,6],[8,9]]"));
+  ASSERT_EQ(step({{"key", "x"}})["text"], "A\nB\nC");
+  np_editor_destroy(editor);
+  np_destroy(ctx);
+}
 }  // namespace

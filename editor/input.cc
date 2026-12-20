@@ -225,16 +225,18 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
   } else if (key == "Enter")
     Insert(U"\n");
   else if (key == "Tab")
-    Insert(options_.indent);
+    Insert(options_.expand_tab ? Text(Width('\t', Column(pos_)), ' ') : U"\t");
   else if (key == "Backspace" || key == "Delete") {
     auto r = Selection();
     if (r.start == r.end) {
       if (key == "Backspace" && r.start) --r.start;
       if (key == "Delete" && r.end < text_.size()) ++r.end;
     }
+    if (block_insert_ && (r.start < block_insert_->start || key == "Delete")) block_insert_.reset();
     Replace(r, U"");
     pos_ = r.start;
   } else {
+    block_insert_.reset();
     if (key == "ArrowLeft" && pos_) --pos_;
     if (key == "ArrowRight" && pos_ < text_.size()) ++pos_;
     if (key == "ArrowUp" || key == "ArrowDown") pos_ = Vertical(key == "ArrowUp");

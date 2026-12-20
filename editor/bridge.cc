@@ -39,7 +39,8 @@ void ApplyOptions(Editor& e, const Json& j) {
   opts.punct = j.value("punctStyle", opts.punct);
   if (j.contains("pagingKeys"))
     opts.paging = j["pagingKeys"].is_null() ? "" : j["pagingKeys"].get<std::string>();
-  if (j.contains("indent")) opts.indent = Decode(j.at("indent").get<std::string>());
+  opts.line_numbers = j.value("lineNumbers", opts.line_numbers);
+  opts.expand_tab = j.value("expandTab", opts.expand_tab);
   if (j.contains("mappings")) opts.mappings = j.at("mappings").get<decltype(opts.mappings)>();
   e.Configure(std::move(opts));
 }
@@ -71,7 +72,11 @@ Json Dispatch(Handle& handle, Engine& engine, const Json& j) {
               {"english", e.english()},
               {"start", offset},
               {"end", offset + ToDom(View(e.text()).substr(sel.start), sel.end - sel.start)},
-              {"backwards", sel.end > sel.start && e.cursor() == sel.start},
+              {"backwards", e.Reversed()},
+              {"lineNumbers", e.options().line_numbers},
+              {"expandTab", e.options().expand_tab},
+              {"command", Encode(e.command())},
+              {"message", Encode(e.message())},
               {"cursor", e.cursor() == sel.start ? offset : ToDom(e.text(), e.cursor())},
               {"composition", c.raw},
               {"caret", c.caret},
@@ -83,6 +88,19 @@ Json Dispatch(Handle& handle, Engine& engine, const Json& j) {
               {"reverse", e.backwards()},
               {"highlight", Encode(e.Highlight())},
               {"learned", commits != e.commits()}};
+  auto& ranges = out["ranges"] = Json::array();
+  if (e.mode() == Mode::VisualBlock) {
+    size_t at = 0, units = 0;
+    for (auto r : e.SelectionRanges()) {
+      auto start = units + ToDom(View(e.text()).substr(at), r.start - at);
+      units = start + ToDom(View(e.text()).substr(r.start), r.end - r.start);
+      if (r.trim_left || r.trim_right)
+        out["tabEdges"][std::to_string(ranges.size())] = {r.trim_left, r.trim_right};
+      ranges.push_back({start, units});
+      at = r.end;
+    }
+  } else if (sel.start != sel.end || e.IsVisual())
+    ranges.push_back(Json::array({out["start"], out["end"]}));
   if (rev != e.revision()) out["text"] = Encode(e.text());
   auto& items = out["items"] = Json::array();
   size_t first = c.page * Composition::page_size;
