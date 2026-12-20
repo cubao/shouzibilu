@@ -219,24 +219,38 @@ DMG         := $(MACOS_BUILD)/$(APP_NAME)-macos.dmg
 DMG_STAGE   := $(MACOS_BUILD)/dmg-stage
 MACOS_SRCS  := $(wildcard macos/Sources/*.mm)
 MACOS_OBJS  := $(patsubst macos/Sources/%.mm,$(MACOS_BUILD)/%.o,$(MACOS_SRCS))
+MACOS_CORE  := $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(NATIVE_DIR)/tty_layout.o $(MACOS_BUILD)/layouts.o $(LIB_OBJS)
+MACOS_LIBS  := -framework Cocoa -framework InputMethodKit -framework Carbon -framework CoreText
+MACOS_FLAGS := $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -Iterminal
 MACOS_BIN   := $(APP)/Contents/MacOS/$(APP_NAME)
 IM_INSTALL  := $(HOME)/Library/Input Methods
 
-.PHONY: macos macos-install macos-dist macos-dmg
+.PHONY: macos macos-install macos-dist macos-dmg macos-test macos-settings macos-settings-test
 
 macos: $(APP)
 	@echo "已构建 $(APP)"
 
+# Use a separate instance even if the system input method is already running.
+macos-settings: macos
+	open -n "$(abspath $(APP))" --args --settings
+
+# This one intentionally opens a foreground window. Keep macos-test offscreen.
+macos-settings-test: macos
+	xcrun swift macos/Tests/launch_settings.swift "$(abspath $(MACOS_BIN))"
+
 $(MACOS_BUILD)/%.o: macos/Sources/%.mm | $(NATIVE_DIR)
 	mkdir -p $(MACOS_BUILD)
-	$(CXX) $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -MMD -MP -c $< -o $@
+	$(CXX) $(MACOS_FLAGS) -MMD -MP -c $< -o $@
+
+$(MACOS_BUILD)/layouts.o: macos/Layouts.S data/keyboard-layouts.json
+	mkdir -p $(MACOS_BUILD)
+	$(CXX) -I. -c $< -o $@
 
 -include $(MACOS_OBJS:.o=.d)
 
-$(MACOS_BIN): Makefile $(MACOS_OBJS) $(LIB_OBJS) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
+$(MACOS_BIN): Makefile $(MACOS_OBJS) $(MACOS_CORE) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	$(CXX) $(CXXFLAGS) -fobjc-arc $(MACOS_OBJS) $(LIB_OBJS) -o $@ \
-	  -framework Cocoa -framework InputMethodKit -framework Carbon
+	$(CXX) $(CXXFLAGS) -fobjc-arc $(MACOS_OBJS) $(MACOS_CORE) -o $@ $(MACOS_LIBS)
 	cp macos/Info.plist $(APP)/Contents/Info.plist
 	cp LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json macos/mappings.json \
 	   macos/icon.icns macos/menuicon.pdf data/naive_pinyin.bigram.bin \
@@ -244,6 +258,14 @@ $(MACOS_BIN): Makefile $(MACOS_OBJS) $(LIB_OBJS) macos/Info.plist macos/mappings
 
 $(APP): $(MACOS_BIN)
 	codesign --force --deep --sign - $(APP)
+
+# AppKit controls and IMK clients in-process, without registering an input source.
+MACOS_TEST := $(MACOS_BUILD)/macos_test
+$(MACOS_TEST): $(wildcard macos/Tests/*.mm) $(filter-out $(MACOS_BUILD)/main.o,$(MACOS_OBJS)) $(MACOS_CORE) Makefile
+	$(CXX) $(MACOS_FLAGS) -Itests $(filter %.mm %.o,$^) -o $@ $(MACOS_LIBS) -framework WebKit
+
+macos-test: macos $(MACOS_TEST) macos/Tests/fields.html
+	$(MACOS_TEST) "$(abspath $(APP))" "$(abspath macos/Tests/fields.html)"
 
 # 安装到用户输入法目录并注册。装完后在系统设置或菜单栏选中"手自笔录"。
 macos-dist: macos

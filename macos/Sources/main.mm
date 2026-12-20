@@ -7,6 +7,7 @@
 //   --select-input-source                 选中输入法
 //   --disable-input-source                停用输入模式
 //   --quit                                退出所有运行中的实例
+//   --settings                            单独打开设置窗口
 //   --help                                打印帮助
 //
 // Distributed under the GPL-3.0; see LICENSE.
@@ -17,53 +18,26 @@
 #import "Engine.h"
 #import "Installer.h"
 
-static void PrintHelp() {
-  puts(
-      "Shouzibilu 手自笔录 - a naive pinyin input method for macOS\n"
-      "Usage: Shouzibilu [action]\n"
-      "  --install, --register-input-source    register input source\n"
-      "  --enable-input-source                 enable input mode\n"
-      "  --select-input-source                 select input method\n"
-      "  --disable-input-source                disable input mode\n"
-      "  --quit                                quit all running instances\n"
-      "  --query <input>                       query engine candidates (debug)\n"
-      "  --help                                print this message");
-}
-
 int main(int /*argc*/, const char* /*argv*/[]) {
   @autoreleasepool {
     NSArray<NSString*>* args = [NSProcessInfo processInfo].arguments;
-    if (args.count > 1) {
-      SZBInstaller* installer = [[SZBInstaller alloc] init];
-      NSString* action = args[1];
-      if ([action isEqualToString:@"--quit"]) {
-        NSArray* running = [NSRunningApplication
-            runningApplicationsWithBundleIdentifier:
-                [[NSBundle mainBundle] bundleIdentifier]];
-        for (NSRunningApplication* app in running) {
-          if (app.processIdentifier != getpid()) [app terminate];
-        }
+    NSString* action = args.count > 1 ? args[1] : nil;
+    BOOL settings = [action isEqual:@"--settings"];
+    if (action && !settings) {
+      if ([action isEqual:@"--quit"]) {
+        [SZBInstaller quitOtherInstances];
         return 0;
       }
-      if ([action isEqualToString:@"--install"] ||
-          [action isEqualToString:@"--register-input-source"]) {
-        [installer registerInputSource];
-        return 0;
+      if ([@[
+            @"--install", @"--register-input-source", @"--enable-input-source",
+            @"--select-input-source", @"--disable-input-source"
+          ] containsObject:action]) {
+        NSError* error = [SZBInstaller performAction:action];
+        if (error) NSLog(@"Shouzibilu: %@ %@", action, error.localizedDescription);
+        return error ? 1 : 0;
       }
-      if ([action isEqualToString:@"--enable-input-source"]) {
-        [installer enableInputSource];
-        return 0;
-      }
-      if ([action isEqualToString:@"--select-input-source"]) {
-        [installer selectInputSource];
-        return 0;
-      }
-      if ([action isEqualToString:@"--disable-input-source"]) {
-        [installer disableInputSource];
-        return 0;
-      }
-      if ([action isEqualToString:@"--help"]) {
-        PrintHelp();
+      if ([action isEqual:@"--help"]) {
+        puts(SZBInstaller.help.UTF8String);
         return 0;
       }
       if ([action isEqualToString:@"--query"]) {
@@ -74,6 +48,10 @@ int main(int /*argc*/, const char* /*argv*/[]) {
         }
         SZBLEngine* engine =
             [[SZBLEngine alloc] initWithSupportDir:[SZBAppDelegate supportDir]];
+        if (!engine) {
+          fprintf(stderr, "Cannot load the input method dictionary.\n");
+          return 1;
+        }
         NSArray* candidates = [engine candidatesForInput:args[2]];
         NSData* json = [NSJSONSerialization dataWithJSONObject:candidates
                                                        options:0
@@ -84,7 +62,7 @@ int main(int /*argc*/, const char* /*argv*/[]) {
         return 0;
       }
       fprintf(stderr, "Unknown action: %s\n\n", action.UTF8String);
-      PrintHelp();
+      puts(SZBInstaller.help.UTF8String);
       return 1;
     }
 
@@ -92,16 +70,22 @@ int main(int /*argc*/, const char* /*argv*/[]) {
     NSBundle* mainBundle = [NSBundle mainBundle];
     NSString* connectionName =
         [mainBundle objectForInfoDictionaryKey:@"InputMethodConnectionName"];
-    IMKServer* server =
-        [[IMKServer alloc] initWithName:connectionName
-                       bundleIdentifier:[mainBundle bundleIdentifier]];
+    __attribute__((objc_precise_lifetime)) IMKServer* server = nil;
+    if (!settings) {
+      server = [[IMKServer alloc] initWithName:connectionName
+                              bundleIdentifier:mainBundle.bundleIdentifier];
+    }
     (void)server;
 
     NSApplication* app = [NSApplication sharedApplication];
-    SZBAppDelegate* delegate = [[SZBAppDelegate alloc] init];
+    __attribute__((objc_precise_lifetime)) SZBAppDelegate* delegate = [[SZBAppDelegate alloc] init];
+    delegate.settingsOnly = settings;
     app.delegate = delegate;
-    [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
-    NSLog(@"Shouzibilu reporting!");
+    // LSUIElement keeps the IMK service out of the Dock. The explicit
+    // --settings command is a foreground app with a normal window.
+    [app setActivationPolicy:settings ? NSApplicationActivationPolicyRegular
+                                     : NSApplicationActivationPolicyAccessory];
+    if (!settings) NSLog(@"Shouzibilu reporting!");
     [app run];
   }
   return 0;

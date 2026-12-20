@@ -15,14 +15,17 @@
 //   标点        顶上屏高亮行首列后插对应中文标点
 //   空缓冲 ,    上屏「，」（config.json 开 dynamic_comma 才进动态词模式）
 //   连续分次上屏拼出的 2-8 字串自动学习为新词（np_learn_word）
-//   Cmd/Ctrl/Opt 组合键一律透给应用
+//   常规输入中仅拦截约定的 Vim 快捷键
 //
 // Distributed under the GPL-3.0; see LICENSE.
-#import <InputMethodKit/InputMethodKit.h>
+#import "InputSession.h"
 
 #import "AppDelegate.h"
 #import "CandidatePanel.h"
 #import "Engine.h"
+#import "Keyboard.h"
+#import "VimPanel.h"
+#import "VimSession.h"
 
 // 虚拟键码 kVK_* 来自 HIToolbox/Events.h（已由 InputMethodKit 头引入）。
 
@@ -48,10 +51,8 @@ static NSString* MapPunct(unichar ch) {
   }
 }
 
-@interface ShouzibiluInputController : IMKInputController
-@end
-
-@implementation ShouzibiluInputController {
+@implementation SZBInputSession {
+  SZBAppDelegate* _app;
   SZBCandidatePanel* _panel;       // 懒创建的自绘候选窗
   NSMutableString* _buffer;        // 原始输入（小写字母与 '；动态词模式以 , 开头）
   NSArray<NSDictionary*>* _candidateData;
@@ -68,11 +69,9 @@ static NSString* MapPunct(unichar ch) {
   NSInteger _sessionCommits;
 }
 
-- (instancetype)initWithServer:(IMKServer*)server
-                      delegate:(id)delegate
-                        client:(id)inputClient {
-  self = [super initWithServer:server delegate:delegate client:inputClient];
-  if (self) {
+- (instancetype)initWithApp:(SZBAppDelegate*)app {
+  if ((self = [super init])) {
+    _app = app;
     _buffer = [NSMutableString string];
     _candidateData = @[];
   }
@@ -80,30 +79,21 @@ static NSString* MapPunct(unichar ch) {
 }
 
 - (SZBLEngine*)engine {
-  return ((SZBAppDelegate*)NSApp.delegate).engine;
-}
-
-- (BOOL)asciiMode {
-  return ((SZBAppDelegate*)NSApp.delegate).asciiMode;
-}
-
-- (NSUInteger)recognizedEvents:(id)sender {
-  return NSEventMaskKeyDown | NSEventMaskFlagsChanged;
+  return _app.engine;
 }
 
 #pragma mark - 事件入口
 
-// 注意：IMK 的事件分发选择器是 handleEvent:client:（IMKServerInput
-// 协议方法，Apple 文档中的 handle(_:client:) 是它的 Swift 名）。
-// 若只实现 handle:client:，控制器等于没实现任何输入入口，IMK 会退回
-// keybinding 通道（NSKeyBindingManager interpretKeyEvents:）：字母经
-// 默认 insertText: 原样进应用（表现为"只能打字母"），FlagsChanged
-// 事件则被断言拒收抛异常 —— 2026-07 在 macOS 26 实测排障结论，
-// 与 Squirrel 二进制的实现方式核对过。
 - (BOOL)handleEvent:(NSEvent*)event client:(id)sender {
   @try {
     return [self handleEventImpl:event client:sender];
   } @catch (NSException* e) {
+    if (_vim.session) {
+      // Client exceptions must not leak a Vim command into the host field.
+      NSLog(@"Shouzibilu: Vim input failed (%@)", e.name);
+      [_vim.session.target invalidate];
+      return YES;
+    }
     NSLog(@"Shouzibilu: EXCEPTION in handleEvent: %@ — %@\n%@", e.name,
           e.reason, [e.callStackSymbols componentsJoinedByString:@"\n"]);
     return NO;
@@ -112,6 +102,21 @@ static NSString* MapPunct(unichar ch) {
 
 - (BOOL)handleEventImpl:(NSEvent*)event client:(id)sender {
   id<IMKTextInput, NSObject> client = sender;
+
+  if (_vim.active) {
+    // The target also checks the remote identifier and original text on
+    // save. Stop routing immediately if the event proxy itself has changed.
+    if (IsSecureEventInputEnabled() ||
+        (_vim.session.target.writable && ![_vim.session.target belongsToClient:client])) {
+      [_vim suspend];
+      return NO;
+    }
+    return [_vim handleInput:event];
+  }
+  if ([SZBKeyboard opensVim:event settings:self.engine.configuration]) {
+    if (!event.isARepeat) [self toggleVim:client];
+    return YES;
+  }
 
   if (event.type == NSEventTypeFlagsChanged) {
     [self handleFlagsChanged:event client:client];
@@ -129,15 +134,20 @@ static NSString* MapPunct(unichar ch) {
     if (_buffer.length) [self commitLiteral:client];
     return NO;
   }
-  if ([self asciiMode]) return NO;
-
   unsigned short keyCode = event.keyCode;
-  BOOL shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
-  NSString* chars = event.charactersIgnoringModifiers;
-  unichar ch = chars.length ? [chars characterAtIndex:0] : 0;
+  NSString* chars = [self.engine.keyboard characterForEvent:event];
+  unichar ch = chars.length == 1 ? [chars characterAtIndex:0] : 0;
+  // 未重映射的英文和快捷键仍交给应用，保留宿主的默认行为。
+  auto passThrough = [&]() -> BOOL {
+    if (!chars || [chars isEqual:event.characters]) return NO;
+    [client insertText:chars replacementRange:NSMakeRange(NSNotFound, 0)];
+    return YES;
+  };
+  if (_app.asciiMode) return passThrough();
 
-  // 小写字母：在光标处插入（动态词模式下同样追加）
-  if (ch >= 'a' && ch <= 'z') {
+  // 微软、搜狗、紫光等方案中的分号只有在合法的第二键位置才参与组码。
+  if ((ch >= 'a' && ch <= 'z') ||
+      (ch == ';' && !_dynamicMode && [self.engine canTypeSemicolon:_buffer caret:_caret])) {
     [_buffer insertString:[NSString stringWithFormat:@"%c", ch]
                   atIndex:_caret];
     _caret++;
@@ -147,7 +157,7 @@ static NSString* MapPunct(unichar ch) {
   // 大写字母（shift/caps）：原文上屏已有输入，字母透给应用
   if (ch >= 'A' && ch <= 'Z') {
     if (_buffer.length) [self commitLiteral:client];
-    return NO;
+    return passThrough();
   }
   // 音节分隔符（动态词模式不用）
   if (ch == '\'' && !_dynamicMode && _caret > 0 &&
@@ -159,20 +169,22 @@ static NSString* MapPunct(unichar ch) {
   }
   // 空缓冲：逗号（开了 dynamic_comma 才进动态词模式），可映射标点直接上屏
   if (_buffer.length == 0) {
-    if (ch == ',' && !shift && [[self engine] dynamicCommaEnabled]) {
+    if (ch == ',' && [[self engine] dynamicCommaEnabled]) {
       [_buffer appendString:@","];
       _caret = 1;
       [self updateComposition:client];
       return YES;
     }
     NSString* punct = MapPunct(ch);
-    if (punct && !shift) {
+    if (punct) {
       [client insertText:punct replacementRange:NSMakeRange(NSNotFound, 0)];
       return YES;
     }
-    return NO;
+    return passThrough();
   }
 
+  if (ch == ' ') keyCode = kVK_Space;
+  else if (keyCode == kVK_Space) keyCode = 0;
   switch (keyCode) {
     case kVK_Delete:
       if (_caret > 0) {
@@ -204,10 +216,10 @@ static NSString* MapPunct(unichar ch) {
       }
       return YES;
     case kVK_UpArrow:
-      [self moveRowBy:-1];
+      [self moveRowBy:-1 client:client];
       return YES;
     case kVK_DownArrow:
-      [self moveRowBy:1];
+      [self moveRowBy:1 client:client];
       return YES;
     case kVK_LeftArrow:
       [self moveCaretBy:-1 client:client];
@@ -216,10 +228,10 @@ static NSString* MapPunct(unichar ch) {
       [self moveCaretBy:1 client:client];
       return YES;
     case kVK_PageUp:
-      [self moveRowBy:-kVisibleRows];
+      [self moveRowBy:-kVisibleRows client:client];
       return YES;
     case kVK_PageDown:
-      [self moveRowBy:kVisibleRows];
+      [self moveRowBy:kVisibleRows client:client];
       return YES;
     case kVK_Home:
     case kVK_End:
@@ -228,30 +240,29 @@ static NSString* MapPunct(unichar ch) {
   }
 
   // 列选择：1-5 = 第 1-5 列（空格 = 第 1 列）
-  if (!shift && ch >= '1' && ch <= '5') {
+  if (ch >= '1' && ch <= '5') {
     if (_candidateData.count == 0) {
       [self commitLiteral:client];
-      return NO;  // 无候选：原文上屏，数字透给应用
+      return passThrough();  // 无候选：原文上屏，数字透给应用
     }
     [self commitColumn:(ch - '1') client:client];
     return YES;
   }
   // 其余数字键（6 7 8 9 0）：组字时吞掉
-  if (!shift && ch >= '0' && ch <= '9') return YES;
+  if (ch >= '0' && ch <= '9') return YES;
   // , . 高亮行 ∓1（有候选时）；无候选按标点处理
-  if ((ch == ',' || ch == '.') && !shift && _candidateData.count > 0) {
-    [self moveRowBy:(ch == ',') ? -1 : 1];
+  if ((ch == ',' || ch == '.') && _candidateData.count > 0) {
+    [self moveRowBy:(ch == ',') ? -1 : 1 client:client];
     return YES;
   }
   // - = [ ] 翻页（有候选时）
-  if ((ch == '-' || ch == '=' || ch == '[' || ch == ']') && !shift &&
-      _candidateData.count > 0) {
-    [self moveRowBy:((ch == '-' || ch == '[') ? -kVisibleRows : kVisibleRows)];
+  if ((ch == '-' || ch == '=' || ch == '[' || ch == ']') && _candidateData.count > 0) {
+    [self moveRowBy:((ch == '-' || ch == '[') ? -kVisibleRows : kVisibleRows) client:client];
     return YES;
   }
   // 可映射标点：顶上屏高亮行首列/原文，再插中文标点
   NSString* punct = MapPunct(ch);
-  if (punct && !shift) {
+  if (punct) {
     if (_dynamicMode) {
       [self commitDynamicFallback:client];
     } else if (_candidateData.count) {
@@ -268,20 +279,24 @@ static NSString* MapPunct(unichar ch) {
   } else {
     [self commitLiteral:client];
   }
-  return NO;
+  return passThrough();
 }
 
 - (void)handleFlagsChanged:(NSEvent*)event
                     client:(id<IMKTextInput, NSObject>)client {
   unsigned short keyCode = event.keyCode;
-  if (keyCode != 0x38 /* shift L */ && keyCode != 0x3C /* shift R */) return;
+  if ((keyCode != kVK_Shift && keyCode != kVK_RightShift) ||
+      (event.modifierFlags &
+       (NSEventModifierFlagControl | NSEventModifierFlagCommand | NSEventModifierFlagOption))) {
+    _shiftAlone = NO;
+    return;
+  }
   if (event.modifierFlags & NSEventModifierFlagShift) {
     _shiftAlone = YES;  // 按下；是否"单击"看后续有无 keyDown
   } else if (_shiftAlone) {
     _shiftAlone = NO;
     if (_buffer.length) [self commitLiteral:client];
-    SZBAppDelegate* delegate = (SZBAppDelegate*)NSApp.delegate;
-    delegate.asciiMode = !delegate.asciiMode;
+    _app.asciiMode = !_app.asciiMode;
   }
 }
 
@@ -557,22 +572,98 @@ static NSString* MapPunct(unichar ch) {
 #pragma mark - 候选窗导航
 
 // 高亮行移动 delta 行（±1 逐行，±kVisibleRows 翻页）。
-- (void)moveRowBy:(NSInteger)delta {
+- (void)moveRowBy:(NSInteger)delta client:(id<IMKTextInput, NSObject>)client {
   if (_candidateData.count == 0) return;
   NSInteger totalRows = ((NSInteger)_candidateData.count + kCols - 1) / kCols;
   _selectedRow = MIN(MAX(_selectedRow + delta, 0), totalRows - 1);
-  [self updateCandidatesDisplay:[self client]];
+  [self updateCandidatesDisplay:client];
 }
 
 #pragma mark - 会话生命周期
 
+- (SZBVimPanel*)panelForSession:(SZBVimSession*)session {
+  return [[SZBVimPanel alloc] initWithSession:session engine:self.engine];
+}
+
+- (void)toggleVim:(id<IMKTextInput, NSObject>)client {
+  _shiftAlone = NO;
+  if (!client || !self.engine || _buffer.length || IsSecureEventInputEnabled()) {
+    NSBeep();
+    return;
+  }
+  if (_vim.active) {
+    [_vim.session cancel];
+  } else if (_vim.session) {
+    // Never attach a suspended draft to a different text field.
+    [_vim.session.target resumeInClient:client];
+  } else {
+    SZBTextTarget* target = [[SZBTextTarget alloc] initWithClient:client];
+    SZBVimSession* session = [[SZBVimSession alloc] initWithTarget:target
+                                                            engine:self.engine
+                                                           english:_app.asciiMode];
+    _vim = [self panelForSession:session];
+  }
+  [_vim showNear:[self caretRect:client]];
+}
+
+- (void)deactivate:(id)client {
+  [_vim suspend];
+  _shiftAlone = NO;
+  [self commitLiteral:client];
+}
+
+- (void)close {
+  [_vim discard];
+  [_panel hide];
+}
+
+@end
+
+// IMK constructs one controller per client proxy and delivers menu actions
+// to that same controller. Keep the routing independent of the remote proxy.
+@interface ShouzibiluInputController : IMKInputController
+@end
+
+@implementation ShouzibiluInputController {
+  SZBInputSession* _input;
+}
+
+- (SZBInputSession*)input {
+  if (!_input) _input = [[SZBInputSession alloc] initWithApp:(SZBAppDelegate*)NSApp.delegate];
+  return _input;
+}
+
+- (SZBLEngine*)engine {
+  return ((SZBAppDelegate*)NSApp.delegate).engine;
+}
+
+- (NSUInteger)recognizedEvents:(id)sender {
+  return NSEventMaskKeyDown | NSEventMaskFlagsChanged;
+}
+
+// 注意：IMK 的事件分发选择器是 handleEvent:client:（IMKServerInput
+// 协议方法，Apple 文档中的 handle(_:client:) 是它的 Swift 名）。
+// 若只实现 handle:client:，控制器等于没实现任何输入入口，IMK 会退回
+// keybinding 通道（NSKeyBindingManager interpretKeyEvents:）：字母经
+// 默认 insertText: 原样进应用（表现为"只能打字母"），FlagsChanged
+// 事件则被断言拒收抛异常 —— 2026-07 在 macOS 26 实测排障结论，
+// 与 Squirrel 二进制的实现方式核对过。
+- (BOOL)handleEvent:(NSEvent*)event client:(id)sender {
+  return [self.input handleEvent:event client:sender];
+}
+
 - (void)commitComposition:(id)sender {
-  [self commitLiteral:sender];
+  [_input commitLiteral:sender];
 }
 
 - (void)deactivateServer:(id)sender {
-  [self commitLiteral:sender];
+  [_input deactivate:sender];
   [super deactivateServer:sender];
+}
+
+- (void)inputControllerWillClose {
+  [_input close];
+  [super inputControllerWillClose];
 }
 
 #pragma mark - 输入法菜单
@@ -581,6 +672,13 @@ static NSString* MapPunct(unichar ch) {
   SZBAppDelegate* delegate = (SZBAppDelegate*)NSApp.delegate;
   NSMenu* menu = [[NSMenu alloc] initWithTitle:@"手自笔录"];
 
+  NSString* label = _input.vim.session ? (_input.vim.active ? @"取消 Vim 编辑" : @"继续 Vim 草稿")
+                                       : @"用 Vim 编辑…";
+  NSString* shortcut = [SZBKeyboard shortcutForSettings:self.engine.configuration];
+  if (![shortcut isEqual:@"仅菜单"]) label = [label stringByAppendingFormat:@"    %@", shortcut];
+  NSMenuItem* vim = [menu addItemWithTitle:label action:@selector(vimAction:) keyEquivalent:@""];
+  vim.target = self;
+
   NSMenuItem* toggle = [[NSMenuItem alloc]
       initWithTitle:delegate.asciiMode ? @"切换为中文" : @"切换为英文"
              action:@selector(toggleASCIIModeAction:)
@@ -588,6 +686,11 @@ static NSString* MapPunct(unichar ch) {
   toggle.target = self;
   [menu addItem:toggle];
   [menu addItem:[NSMenuItem separatorItem]];
+
+  NSMenuItem* settings = [menu addItemWithTitle:@"手自笔录设置…"
+                                         action:@selector(settingsAction:)
+                                  keyEquivalent:@""];
+  settings.target = self;
 
   NSMenuItem* reload =
       [[NSMenuItem alloc] initWithTitle:@"重新加载词库与配置"
@@ -614,13 +717,27 @@ static NSString* MapPunct(unichar ch) {
 }
 
 // 菜单 action 挂在控制器自身（挂 AppDelegate 时输入法菜单里不触发）。
+- (void)vimAction:(id)sender {
+  [self.input toggleVim:self.client];
+}
+
 - (void)toggleASCIIModeAction:(id)sender {
   SZBAppDelegate* delegate = (SZBAppDelegate*)NSApp.delegate;
   delegate.asciiMode = !delegate.asciiMode;
 }
 
+- (void)settingsAction:(id)sender {
+  [_input.vim suspend];
+  [(SZBAppDelegate*)NSApp.delegate showSettings];
+}
+
 - (void)reloadEngineAction:(id)sender {
-  [[self engine] reload];
+  NSError* error = nil;
+  if (![self.engine reload:&error]) {
+    [[NSAlert alertWithError:error] runModal];
+  } else {
+    ((SZBAppDelegate*)NSApp.delegate).asciiMode = [self.engine.configuration[@"english"] boolValue];
+  }
 }
 
 - (void)openSupportDirAction:(id)sender {

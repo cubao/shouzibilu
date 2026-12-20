@@ -1,35 +1,117 @@
 # macOS 输入法（手自笔录）
 
-基于 InputMethodKit 的原生 macOS 输入法，复用仓库同一份 `naive_pinyin` C++
-核心（直接编进 App，不走 wasm），参考 `../squirrel`（鼠须管）的组织方式：
-TIS 注册流程移植自 `sources/InputSource.swift`，主入口/命令行动作参考
-`sources/Main.swift`。候选窗自绘（`CandidatePanel`，5 列网格）——系统自带
-`IMKCandidates` 在 macOS 26 上候选文字完全不渲染（改字体/前景/背景色
-均无效），已弃用。
+用手自笔录时，平时直接在当前应用打字。需要改写一段话时，按 **Control + Shift + V**
+打开 Vim 浮窗，修改草稿，再按 **Control + Return** 保存回原处。输入法菜单里也能打开浮窗和设置。
+
+常规输入和浮窗共用 `naive_pinyin` 词典与用户词频。浮窗使用和终端、网页相同的
+[C++ 编辑核心](../editor/)，支持拼音预编辑、查找、文本对象、可视块和撤销。
+AppKit 绘制浮窗和候选，无需另装 Vim 或加载网页。
 
 ## 构建与安装
 
-```sh
-make macos          # 构建 build/macos/Shouzibilu.app（含内置词库，ad-hoc 签名）
-make macos-install  # 装入 ~/Library/Input Methods 并注册 + 启用
-```
-
-安装后在 **系统设置 → 键盘 → 输入法** 中选中「手自笔录」（或从菜单栏
-输入法菜单切换）。也可以尝试命令行选中（macOS 26 禁止程序化切换，
-报 err=-50，属正常现象，手动选即可）：
+在仓库根目录运行 `make macos-settings` 即可构建并打开设置窗口，先试设置和候选查询。
+也可以直接从命令行启动，关闭窗口后退出。
 
 ```sh
-~/Library/Input\ Methods/Shouzibilu.app/Contents/MacOS/Shouzibilu --select-input-source
+make macos
+build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
+make macos-install  # 安装或更新 ~/Library/Input Methods/Shouzibilu.app 并注册、启用
 ```
 
-其它管理动作（无需先启动）：`--install` / `--enable-input-source` /
-`--disable-input-source` / `--quit` / `--help`。
+安装后在 **系统设置 → 键盘 → 输入法** 添加「手自笔录」，然后从菜单栏切换。
+已安装旧版时先保存浮窗草稿，安装命令会退出正在运行的旧版。
+设置可以从输入法菜单的「手自笔录设置…」打开。`--settings` 使用同一份用户配置，
+单独打开它不会注册或切换输入源。
 
-调试冒烟（不经 IMK 直接查核心）：
+## 设置
+
+| 页面 | 可以做什么 | 对应命令行选项 |
+|---|---|---|
+| 输入 | 全拼或九种双拼，含自然码、小鹤、微软等 | `--full`、`--shuangpin`、`--ziranma` |
+| 输入 | 跟随系统、QWERTY、Dvorak、Dvorak (Mod)、Colemak 或载入自定义 JSON，支持导出内置布局 | `--keyboard-layout`（含别名）、`--export-layout` |
+| 输入 | 启动时用英文、二元语言模型、候选数上限、逗号动态词 | `--english`、`--no-lm` 及输入法选项 |
+| Vim 编辑 | 打开快捷键、初始范围、行号和 Tab 展开 | 浮窗选项，后两项也可在会话中用 `:set` 调整 |
+| 工具 | 用已应用的配置查询候选 JSON、打开配置目录 | `--query` |
+| 工具 | 注册、启用、选中、停用输入源，退出服务 | `--install` / `--register-input-source`、`--enable-input-source`、`--select-input-source`、`--disable-input-source`、`--quit` |
+| 帮助 | 常用按键和命令行用法 | `--help` |
+
+默认全拼、跟随系统键盘布局。指定布局后，按物理键位映射拼音、英文和 Vim 命令，
+粘贴内容保持原样。自定义键位表与 [szvim 格式](../README.md#选择双拼和键盘布局) 相同，
+只需列出相对 QWERTY 的改动。载入后请保留原文件，设置里记录的是路径。
+
+点「应用设置」后会先验证配置、加载引擎，再原子写入配置文件。正在运行的服务会重读设置，
+新浮窗采用新的初始编辑选项。已有的自定义双拼码表会显示为「沿用 config.json 的双拼配置」，
+切换拼音方案才会替换它。手工配置的模糊音、用户词和其他高级参数会保留。
+文件有语法错误或在窗口打开期间被改动时，先检查文件，再关闭并重新打开设置。
 
 ```sh
-.../Shouzibilu --query nihk      # 双拼（自然码）：你好
+# 不经过 IMK 直接查候选，按当前设置中的方案输入编码
+build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --query nihao  # 全拼
+build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --query nihk   # 自然码
 ```
+
+## Vim 浮窗
+
+焦点留在原输入框，浮窗接管系统交给输入法的按键。打开前请先确认或取消常规输入的组字。
+浮窗不会发送模拟按键，也不会自动使用剪贴板。系统或应用可能先处理自己的快捷键，
+这时可从输入法菜单打开，或在设置里改用 Control 加反引号、F6 或仅菜单。
+
+| 操作 | 用法 |
+|---|---|
+| 进入和退出插入 | `i` 在当前字符前插入，`a` 在后面插入，`A` 追加到行尾。Esc 先取消组字，再退到普通模式 |
+| 改写与查找 | `hjkl`、`diw`、`v`、`V`、`Ctrl+V`、`u`、`/` 等沿用 [szvim 按键](../README.md#按键速查) |
+| 拼音 | 插入或搜索时单按 Shift、Control 或 F2 切换中英文。空格或 `1–9` 选词。搜索不学习 |
+| 切换范围 | 普通模式下 `Tab` 向前、`Shift+Tab` 向后，也可以点右上角的范围按钮 |
+| 写回并关闭 | 点保存、按 `Control + Return` 或在普通模式输入 `:w`、`:wq`、`:x` 后回车。先确认或取消未完成的拼音 |
+| 退出 | `:q` 在有改动时提醒，`:q!` 直接放弃。有改动时点两次「取消」也可放弃 |
+| 剪贴板 | 「复制草稿」复制当前范围，有范围外改动时复制整个已载入的草稿。「粘贴」按纯文本插入 |
+
+**自动范围** 优先使用已有选区。没有选区时，单行输入框显示当前行，短的多行纯文本
+（至多 4,096 个 UTF-16 单元）显示全文。检测到多种样式、粗体、链接、长文或只能读取
+局部时，从当前行开始。每次最多请求光标附近 16,384 个 UTF-16 单元。无法确认全文时，
+多行按钮标为「附近多行」。范围取决于应用开放的文本和样式，浮窗不会读取网页 DOM。
+
+**切换范围会保留改动。** 从多行切到当前行时，使用浮窗光标所在的行。切换会重置当前
+视图的撤销记录、寄存器和搜索状态。若其他范围也有改动，按钮显示「保存全部」。
+书写中可以先在一行里改几个字，再切到多行调整上下文，最后一次保存全部修改。
+
+### 富文本与写回限制
+
+在「前面**加粗文字**后面」的「前」字上打开浮窗，按 `llla`，插入「了」后保存。
+能按范围写回的应用只收到「粗」和「文」之间的一次插入，预期是「前面**加粗了文字**后面」。
+相同的字连续出现时，编辑器记录的实际位置能区分要改的是哪一个字。
+浮窗用统一字号显示文字，能预览应用提供的粗体、斜体、链接、下划线和删除线。
+链接只作标记，不能在浮窗中打开。
+
+| 应用提供的能力 | 浮窗行为 |
+|---|---|
+| 能读取正文、指定替换范围 | 只提交变化片段，按位置从后向前写回，每次都读回核对文字 |
+| 只能读取已知的选区 | 仅编辑这段文字，保存时一次替换整个选区，样式取决于应用 |
+| 只有可确认的空光标 | 从空草稿开始，在原光标处插入 |
+| 不能确认选区、读取原文失败且存在选区、选区过长 | 只能编辑和复制草稿，不自动覆盖选区 |
+| 系统开启安全键盘输入 | 拒绝打开浮窗 |
+
+- 保存前检查当前客户端、选区和已载入的原文。原位置或文字变动会阻止写入。
+  切出应用时浮窗隐藏。同一输入会话中，重新打开时会核对未保存的草稿，无法确认原位置就只允许复制。
+  草稿只存内存，关闭输入会话或退出服务会丢失。插入时确认拼音候选会更新词频，放弃草稿不会撤销学习。
+- 局部插入尽量沿用相邻文字的样式。等字数改写按原格式分段，不等长替换以起始字符的格式为准。
+  保存时以完整组合字符为单位提交，保留未编辑的换行。涉及附件占位符的替换或超过 128 处改动会停止。
+- [文本输入的替换接口](https://developer.apple.com/documentation/appkit/nstextinputclient/inserttext%28_%3Areplacementrange%3A%29)
+  无法保证应用采用传入的样式，也不提供多处修改的原子事务。某些编辑器会忽略范围、改变换行、延迟更新
+  或过滤格式。写后不符时会停止后续修改并保留草稿，**已经发出的修改可能已生效**。
+  请核对原文，必要时用应用自身的撤销，再复制草稿。仅选区和光标插入模式只发送一次，无法完整验证结果。
+
+### 验证
+
+```sh
+make test           # 核心编辑、位置跟踪、随机编辑和撤销
+make macos-test     # 临时配置、真实 NSTextView 和本地 WKWebView，无需注册输入法
+make macos-settings-test  # 在有桌面的登录会话中短暂打开设置，检查窗口和前台状态
+open macos/Tests/fields.html  # 安装后，在浏览器中手动验证输入框、多行和粗体
+```
+
+测试用适配器把原生控件接到输入法的读写接口。实际的 Safari、Chrome、Electron 应用
+可能向 IMK 提供不同能力。可用[本地测试页](Tests/fields.html)逐项试用，富文本下方会显示当前 HTML。
 
 ## 安装到其它机器
 
@@ -65,7 +147,7 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 整个拷到目标机同路径（`config.json` 双拼、`mappings.json` 动态词、
 `user_freq.json` 调频与自造词、`*.dict.txt` 用户词表都在里面）。
 
-## 按键
+## 常规输入按键
 
 | 按键 | 行为 |
 |---|---|
@@ -81,7 +163,7 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 | Shift+字母 | 原文上屏已有输入，大写字母透给应用 |
 | 空缓冲 `,` | 上屏「，」（动态词触发默认关闭，见下） |
 | 标点 `，。？！；：（）【】《》` | 组字时顶上屏高亮行首列，再插对应中文标点 |
-| Cmd/Ctrl/Opt 组合键 | 一律透给应用 |
+| Cmd/Ctrl/Opt 组合键 | 除打开 Vim 的快捷键外，交给应用 |
 
 候选窗：5 列 × 4 行自绘网格，跟随光标（行矩形定位）；光标行距屏幕
 底边不足一个面板高时自动翻转到行上方，不遮挡文本。6 7 8 9 0 在
@@ -107,7 +189,7 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 
 ## 动态词（`,` 开头触发，默认关闭）
 
-**默认关闭**：空缓冲按 `,` 直接上屏「，」。要启用，在 `config.json`
+空缓冲按 `,` 默认直接上屏「，」。可在设置中勾选「用逗号触发动态词」，或在 `config.json`
 里加 `"dynamic_comma": true`，菜单「重新加载词库与配置」生效。
 启用后空缓冲按 `,` 进入动态词模式：`,check` → ✅。精确匹配优先，
 其余按 key 字典序；空格上屏首选，无匹配时输出「，」+已输字母。
@@ -122,13 +204,24 @@ xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Shouzibilu.app
 用户目录 `~/Library/Application Support/Shouzibilu/`（输入法菜单
 「打开配置目录」直达）：
 
-- `config.json` — 可选，核心配置，格式同 npm 包：
+- `config.json` 保存设置和额外的引擎配置。下面的例子选用小鹤双拼和 Dvorak (Mod) 键盘。
   ```json
-  {"shuangpin": {"map": {"aa": "a", ...}}, "fuzzy": [["z", "zh"]],
-   "max_candidates": 200, "dynamic_comma": false}
+  {
+    "shuangpin": "xiaohe",
+    "keyboard_layout": "dvorak-mod",
+    "english": false,
+    "no_lm": false,
+    "max_candidates": 200,
+    "dynamic_comma": false,
+    "vim_shortcut": "⌃⇧V",
+    "vim_scope": "auto",
+    "line_numbers": true,
+    "expand_tab": true
+  }
   ```
-  双拼可直接拷内置的 `ziranma.json`（`.app/Contents/Resources/` 或仓库
-  `wasm/` 下）为 `config.json`。
+  `vim_scope` 还可选 `line` 或 `document`。`shuangpin` 可使用 [内置方案名](../README.md#选择双拼和键盘布局)
+  或旧版的 `{"map": {"ni": "ni", "hk": "hao"}}` 结构。
+- `bigram.bin` 可选，用来替代内置的紧凑语言模型。模型关闭或校验失败时沿用 unigram。
 - `mappings.json` — 动态词映射表（见上）。
 - `*.dict.txt` — 可选，追加用户词表，格式同 `data/naive_pinyin.dict.txt`
   （`拼 音 键<TAB>词:分,词:分`），后加载可提频。
@@ -157,8 +250,7 @@ segment 都计数，含自造词）写成 TSV（count 降序，表头
    Manage Certificates → + Apple Development，得到签名身份后重签：
    `codesign --force --deep --sign "Apple Development: 名字 (TEAMID)" ~/Library/Input\ Methods/Shouzibilu.app`。
 
-**`--select-input-source` 报 err=-50**：macOS 26 禁止程序化切换输入法
-（对 Apple 自带布局同样失败），只能在系统设置 GUI 里手动添加/选中。
+**系统拒绝选中输入源**　如果 `--select-input-source` 返回错误（如 -50），请在系统设置里手动添加并切换。管理命令失败时会返回非零退出码。
 
 **只能打字母、候选窗不出现**（2026-07 实测，两个叠加的坑）：
 
@@ -184,17 +276,16 @@ segment 都计数，含自造词）写成 TSV（count 降序，表头
 
 **运行日志**：`log stream --predicate 'process == "Shouzibilu"' --info`
 
-## 文件
+## 实现位置
 
-```
-macos/Info.plist               输入法 bundle 元数据（TIS 声明）
-macos/mappings.json            内置默认动态词表（首启拷到用户目录）
-macos/Sources/main.mm          入口：IMKServer 主循环 / 一次性管理动作
-macos/Sources/AppDelegate.*    引擎单例、中英文状态、定时回写用户调频
-macos/Sources/Engine.*         naive_pinyin C API 封装（配置/词表/动态词表/学习）
-macos/Sources/InputController.mm  IMKInputController：按键 -> 组字 -> 候选 -> 上屏
-macos/Sources/CandidatePanel.*    自绘候选窗（5 列网格、行高亮、跟随光标）
-macos/Sources/Installer.*      TIS 注册/启用/选中（移植自 Squirrel）
-```
+| 文件 | 分工 |
+|---|---|
+| `Info.plist`、`Sources/main.mm`、`Sources/Installer.*` | TIS 声明、IMKServer、独立设置入口和输入源管理 |
+| `Sources/AppDelegate.*`、`Sources/Engine.*` | 共用引擎、配置验证和重载、词频回写 |
+| `Sources/Preferences.*`、`Sources/Keyboard.*`、`Layouts.S` | 设置窗口、物理键位、共用终端布局表 |
+| `Sources/InputController.mm`、`Sources/CandidatePanel.*` | IMK 会话生命周期、按键分流、常规组字和候选 |
+| `Sources/VimSession.*`、`Sources/VimPanel.*`、`Sources/BufferView.*` | 范围、草稿、浮窗与可见行绘制 |
+| `../editor/edit_plan.h`、`Sources/TextTarget.*` | 记录替换与撤销、生成局部改动片段、转换 UTF-16 范围、应用与核对修改 |
 
-无 Xcode 工程：全部经根 Makefile 以 `clang++ -fobjc-arc` 构建。
+构建使用根 Makefile 和 `clang++ -fobjc-arc`。输入源管理参考鼠须管 Squirrel 的
+`sources/InputSource.swift` 和 `sources/Main.swift`。

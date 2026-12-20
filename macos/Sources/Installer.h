@@ -7,10 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SZBInstaller : NSObject
 
-- (void)registerInputSource;
-- (void)enableInputSource;
-- (void)selectInputSource;
-- (void)disableInputSource;
++ (NSString*)help;
++ (void)quitOtherInstances;
+// The menu and command line use exactly the same TIS operations and errors.
++ (nullable NSError*)performAction:(NSString*)action;
 
 @end
 

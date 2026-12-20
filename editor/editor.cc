@@ -86,6 +86,7 @@ void Editor::Replace(Range r, View value) {
   }
   undo_.back().edits.push_back({r.start, value.size(), text_.substr(r.start, r.end - r.start)});
   AdjustArea(r.start, undo_.back().edits.back().removed, value);
+  if (edit_observer_) edit_observer_(r, value);
   text_.replace(r.start, r.end - r.start, value);
   selection_end_ = 0;
   ++revision_;
@@ -98,6 +99,7 @@ void Editor::UndoLast() {
   bool same = u.area && last_area_ && u.area->id == last_area_->id;
   for (auto it = u.edits.rbegin(); it != u.edits.rend(); ++it) {
     if (!same) AdjustArea(it->start, View(text_).substr(it->start, it->inserted), it->removed);
+    if (edit_observer_) edit_observer_({it->start, it->start + it->inserted}, it->removed);
     text_.replace(it->start, it->inserted, it->removed);
   }
   if (same) last_area_ = u.area;
