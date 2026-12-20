@@ -1,6 +1,7 @@
 // npm 包封装自测：node npm/test.js
 "use strict";
 const { createEngine, ziranma } = require("./index.js");
+const strict = require("node:assert/strict");
 
 function assert(cond, msg) {
   if (!cond) throw new Error("断言失败: " + msg);
@@ -52,6 +53,18 @@ function assert(cond, msg) {
          imeEditor.LAYOUTS.dvorak4tzx && imeEditor.DEFAULT_MAPPINGS[",check"],
          "imeEditor 导出可用");
 
+  strict.deepEqual(imeEditor.LAYOUTS, require("../data/keyboard-layouts.json"),
+    "终端内置布局已过期，请执行 make layouts");
+  for (const id of ["qwerty", "dvorak", "dvorak-mod", "colemak"]) {
+    const keys = Object.values(imeEditor.layoutTable(id)).flat();
+    assert(new Set(keys).size === 95, id + " 包含全部可打印 ASCII 字符");
+  }
+  strict.equal(imeEditor.layoutTable("dvorak(mod)"), imeEditor.LAYOUTS.dvorak4tzx);
+  strict.equal(imeEditor.layoutTable("colmak"), imeEditor.LAYOUTS.colemak);
+  strict.deepEqual(imeEditor.layoutTable({KeyD: ["冬", "😀"]}).KeyQ, ["q", "Q"]);
+  for (const value of [{}, {KeyA: ["a"]}, {bad: ["1", "2"]}, {Space: [" ", "x"]}])
+    strict.throws(() => imeEditor.layoutTable(value));
+
   const { attachVim } = require("./index.js");
   assert(typeof attachVim === "function", "attachVim 可用");
   const browser = await import("./browser.mjs");
@@ -78,6 +91,14 @@ function assert(cond, msg) {
   state = editor.step({key: "Tab"});
   assert(state.text === "\tX\nY\nZ" && state.english, "单按 Control 和真 Tab");
   editor.step({key: "Escape"});
+  editor.step({ text: "one longer three", start: 0 });
+  for (const key of [..."ciwxyz", "Escape", "w", "."]) state = editor.step({key});
+  assert(state.text === "xyz xyz three", "重复对新词应用 ciw");
+  editor.step({ text: "一\n二\n三", start: 0 });
+  for (const key of "Vj>>gv") state = editor.step({key});
+  assert(state.mode === "VISUAL LINE" && state.start === 0 && state.end === "\t一\n\t二\n".length,
+         "noet 缩进后 gv 重选完整行");
+  editor.step({key: "Escape"});
   const longText = "中文".repeat(100000);
   state = editor.step({ text: longText, start: 0, key: "x" });
   assert(state.text === longText.slice(1), "长文档经堆传递，不占 ccall 栈");
@@ -88,6 +109,18 @@ function assert(cond, msg) {
          tied.every(c => c.score === tied[0].score), "同分词格路径的数字键与原生端一致");
   assert(!engine.loadLm(new Uint8Array()), "加载模型后传入空表会回退");
   engine.destroy();
+
+  const microsoft = await createEngine({shuangpin: "microsoft"},
+    new TextEncoder().encode("bei jing\t北京:800\nni\t你:900,尼:800,泥:700,逆:600,拟:500,妮:400,腻:300,匿:200,溺:100,霓:50\n"));
+  const session = imeEditor.createSession(() => microsoft);
+  for (const key of "ibzj; ") state = session.step({key});
+  assert(state.text === "北京", "微软双拼分号韵母");
+  for (const key of "ni],].]") state = session.step({key});
+  assert(state.pages === 2 && state.page === 1, "候选翻到末页后停住");
+  for (const key of "[,[") state = session.step({key});
+  assert(state.page === 0, "候选翻到首页后停住");
+  session.destroy();
+  microsoft.destroy();
 
   const entries = Array.from({ length: 4000 }, (_, i) =>
     ({ pinyin: "ni hao", word: "词" + i, count: i + 1 }));

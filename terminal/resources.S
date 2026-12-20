@@ -3,7 +3,7 @@
 #ifndef SZ_DICT
 #define SZ_DICT "data/naive_pinyin.dict.txt"
 #define SZ_BIGRAM "data/naive_pinyin.bigram.bin"
-#define SZ_ZIRANMA "wasm/ziranma.json"
+#define SZ_LAYOUTS "data/keyboard-layouts.json"
 #endif
 
 #ifdef __APPLE__
@@ -18,18 +18,23 @@
 .globl SYMBOL(sz_dictionary_end)
 .globl SYMBOL(sz_bigram)
 .globl SYMBOL(sz_bigram_end)
-.globl SYMBOL(sz_ziranma)
-.globl SYMBOL(sz_ziranma_end)
+.globl SYMBOL(sz_layouts)
+.globl SYMBOL(sz_layouts_end)
 
+// Python maps this same read-only region from the bundled executable. The
+// marker and two native-endian lengths survive stripping and code signing.
+.ascii "SZVIM:assets:v1\0"
+.long SYMBOL(sz_dictionary_end) - SYMBOL(sz_dictionary)
+.long SYMBOL(sz_bigram_end) - SYMBOL(sz_bigram)
 SYMBOL(sz_dictionary):
 .incbin SZ_DICT
 SYMBOL(sz_dictionary_end):
 SYMBOL(sz_bigram):
 .incbin SZ_BIGRAM
 SYMBOL(sz_bigram_end):
-SYMBOL(sz_ziranma):
-.incbin SZ_ZIRANMA
-SYMBOL(sz_ziranma_end):
+SYMBOL(sz_layouts):
+.incbin SZ_LAYOUTS
+SYMBOL(sz_layouts_end):
 
 #ifndef __APPLE__
 .section .note.GNU-stack,"",@progbits

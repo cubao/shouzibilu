@@ -5,16 +5,10 @@
 extern "C" {
 extern const char sz_dictionary[], sz_dictionary_end[];
 extern const char sz_bigram[], sz_bigram_end[];
-extern const char sz_ziranma[], sz_ziranma_end[];
 }
 
 namespace szvim {
-std::unique_ptr<Engine> BundledEngine(const std::string& config, bool ziranma, bool lm) {
-  auto cfg = naive_pinyin::Config::FromJson(config);
-  if (ziranma) {
-    auto map = naive_pinyin::Config::FromJson(std::string(sz_ziranma, sz_ziranma_end));
-    cfg.shuangpin_map = std::move(map.shuangpin_map);
-  }
+std::unique_ptr<Engine> BundledEngine(naive_pinyin::Config cfg, bool lm) {
   auto engine = std::make_unique<Engine>(std::move(cfg));
   if (!engine->LoadDict(sz_dictionary, sz_dictionary_end - sz_dictionary))
     throw std::runtime_error("invalid embedded dictionary");

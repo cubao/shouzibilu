@@ -26,6 +26,7 @@
  * 用法：
  *   const vkb = VirtualKeyboard.attach(ime, textarea, {
  *     coarse: true,
+ *     getShuangpinInitials: () => ({ v: "zh", ... } | null),  // 可选
  *     getShuangpinFinals: () => ({ q: ["iu"], ... } | null),   // 可选
  *     onToggle: (open, kbHeight) => {},   // 可选：展开/收起回调（页面可借此隐藏杂物、收底）
  *     padContent: true,                   // 可选：展开时给 textarea 内容加底部 padding
@@ -166,7 +167,8 @@ function attach(ime, textarea, opts) {
   }
 
   function refreshLabels() {
-    const finals = cfg.getShuangpinFinals ? cfg.getShuangpinFinals() : null;
+    const finals = cfg.getShuangpinFinals?.();
+    const initials = cfg.getShuangpinInitials?.() || SP_HINT;
     for (const k of letterKeys) {
       const en = tableEntry(k.code);
       const ch = en ? (shiftArm ? en[1] : en[0]) : "";
@@ -175,7 +177,7 @@ function attach(ime, textarea, opts) {
       cap.className = "vkb-cap";
       cap.textContent = ch;
       k.el.appendChild(cap);
-      const base = en && /^[a-z]$/.test(en[0]) ? en[0] : null;   // 韵母跟字符走
+      const base = en && /^[a-z;]$/.test(en[0]) ? en[0] : null;   // 韵母跟字符走
       if (base && finals) {
         const f = finals[base];
         if (f && f.length) {
@@ -184,10 +186,10 @@ function attach(ime, textarea, opts) {
           s.textContent = f.join("\n");
           k.el.appendChild(s);
         }
-        if (SP_HINT[base]) {
+        if (initials[base]) {
           const s2 = document.createElement("span");
           s2.className = "vkb-sp";
-          s2.textContent = SP_HINT[base];
+          s2.textContent = initials[base];
           k.el.appendChild(s2);
         }
       }

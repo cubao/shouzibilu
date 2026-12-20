@@ -1,5 +1,7 @@
 #include "config.h"
 
+#include "shuangpin.h"
+
 #include <stdexcept>
 
 #include <nlohmann/json.hpp>
@@ -18,7 +20,9 @@ Config Config::FromJson(const std::string& json_str) {
 
   if (j.contains("shuangpin")) {
     const auto& sp = j.at("shuangpin");
-    if (sp.contains("map")) {
+    if (sp.is_string()) {
+      cfg.shuangpin_map = ShuangpinMap(sp.get<std::string>());
+    } else if (sp.contains("map")) {
       for (auto it = sp.at("map").begin(); it != sp.at("map").end(); ++it) {
         cfg.shuangpin_map[it.key()] = it.value().get<std::string>();
       }

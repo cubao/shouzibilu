@@ -1,6 +1,15 @@
 """Run against the installed wheel, not the source tree."""
 
+import filecmp
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
 from shouzibilu import Editor
+from shouzibilu.szvim import BINARY
 
 
 def type_keys(e, text):
@@ -65,6 +74,69 @@ e = Editor(ziranma=True, lm=False)
 assert e.segment("nihk")["boundaries"] == [0, 2, 4]
 type_keys(e, "inihkuijx ")
 assert e.text == "你好世界"
-print(
-    "OK: Python editor, candidate engine, Unicode, visual search, learning and double pinyin"
-)
+del e
+
+e = Editor("one muchlonger last\nnext\nend", shuangpin="xiaohe")
+type_keys(e, "ciwnihc ")
+e.key("Escape")
+type_keys(e, "w.w.")
+assert e.text == "你好 你好 你好\nnext\nend"
+type_keys(e, "uVj>>gv")
+assert e.mode == "VISUAL LINE"
+assert e.text[slice(*e.selection)] == "    你好 你好 last\n    next\n"
+type_keys(e, "<ini")
+assert e.pages > 1 and e.page == 0
+first = e.candidates
+type_keys(e, "[,,")
+assert e.candidates == first
+type_keys(e, "]" * (e.pages - 1))
+last = e.candidates
+type_keys(e, ".]")
+assert e.page == e.pages - 1 and e.candidates == last and last != first
+del e
+
+e = Editor(shuangpin="microsoft", config={"shuangpin": "xiaohe"})
+assert e.query("bzj;")["candidates"][0]["text"] == "北京"
+del e
+try:
+    Editor(shuangpin="unknown")
+except ValueError as exc:
+    assert "unknown" in str(exc)
+else:
+    raise AssertionError("invalid double pinyin scheme accepted")
+
+
+def run(*args, success=True, **options):
+    p = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, **options)
+    assert (p.returncode == 0) == success, (args, p.returncode, p.stdout, p.stderr)
+    if success:
+        assert not p.stderr, p.stderr
+    return p.stdout if success else p.stderr
+
+
+# Test each public entry in an empty working directory. Never touch the user's home.
+with tempfile.TemporaryDirectory() as tmp:
+    def module(name, *args, **options):
+        return run(sys.executable, "-m", name, *args, cwd=tmp,
+                   env={**os.environ, "HOME": tmp}, **options)
+
+    assert BINARY.is_file() and os.access(BINARY, os.X_OK)
+    info = module("shouzibilu")
+    assert "python3 -m shouzibilu.szvim" in info and "python3 -m shouzibilu.install" in info
+    assert run(BINARY, "--help") == module("shouzibilu.szvim", "--help")
+    assert json.loads(module("shouzibilu.szvim", "--export-layout", "dvorak-mod"))["KeyF"][0] == "i"
+    assert json.loads(module("shouzibilu", "--export-layout", "qwerty"))["KeyQ"][0] == "q"
+    assert "--force" in module("shouzibilu.install", "--help")
+    assert Path(module("shouzibilu.install", "--print-path").strip()) == BINARY
+    installed = Path(tmp, ".local/bin/szvim")
+    assert not installed.exists()
+    module("shouzibilu.install")
+    assert filecmp.cmp(BINARY, installed, shallow=False) and not installed.samefile(BINARY)
+    assert run(installed, "--help", cwd=tmp, env={"PATH": ""}) == run(BINARY, "--help")
+    installed.write_bytes(b"keep")
+    assert "--force" in module("shouzibilu.install", "--dir", installed.parent, success=False)
+    assert installed.read_bytes() == b"keep"
+    module("shouzibilu.install", "--prefix", installed.parent.parent, "--force")
+    assert filecmp.cmp(BINARY, installed, shallow=False)
+
+print("OK: Python editor, repeat, gv, candidate paging, double pinyin, wheel CLI and standalone install")

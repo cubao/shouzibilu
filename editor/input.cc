@@ -146,15 +146,21 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
         return;
       }
       const auto& paging = options_.paging;
-      bool prev = key == "PageUp" || (paging.size() == 2 && ch == char32_t(paging[0]));
-      bool next = key == "PageDown" || (paging.size() == 2 && ch == char32_t(paging[1]));
+      // Keep the old ",." and "[]" preferences useful with both pairs.
+      bool standard = paging == ",." || paging == "[]" || paging == ",.[]";
+      bool prev = key == "PageUp" || (standard && (ch == ',' || ch == '[')) ||
+                  (paging.size() == 2 && ch == char32_t(paging[0]));
+      bool next = key == "PageDown" || (standard && (ch == '.' || ch == ']')) ||
+                  (paging.size() == 2 && ch == char32_t(paging[1]));
       if (prev || next) {
-        c.page = (c.page + (prev ? c.pages() - 1 : 1)) % c.pages();
+        if (prev && c.page) --c.page;
+        if (next && c.page + 1 < c.pages()) ++c.page;
         return;
       }
     }
     if (!ch) return;
-    if (lower || (ch == '\'' && !c.dynamic())) {
+    if (lower || (!c.dynamic() &&
+                  (ch == '\'' || (ch == ';' && engine.CanTypeSemicolon(c.raw, c.caret))))) {
       if (c.raw.size() < 128) {
         c.raw.insert(c.caret++, 1, static_cast<char>(ch));
         Refresh(engine);
@@ -237,6 +243,7 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
     pos_ = r.start;
   } else {
     block_insert_.reset();
+    FinishRecording();
     if (key == "ArrowLeft" && pos_) --pos_;
     if (key == "ArrowRight" && pos_ < text_.size()) ++pos_;
     if (key == "ArrowUp" || key == "ArrowDown") pos_ = Vertical(key == "ArrowUp");

@@ -11,7 +11,7 @@ const assets = {
   ziranma: ["ziranma.json", new URL("./ziranma.json", import.meta.url)],
 };
 
-async function loadEngine({ assetsBase, config, ziranma, lm = true }) {
+async function loadEngine({ assetsBase, config, ziranma, shuangpin, lm = true }) {
   const { createContext, loadBytes } = window.ImeEditor;
   const base = assetsBase && new URL(assetsBase, document.baseURI);
   function assetURL(name) {
@@ -29,9 +29,10 @@ async function loadEngine({ assetsBase, config, ziranma, lm = true }) {
     createNaivePinyin({ locateFile: () => assetURL("wasm").href }),
     data("dict"),
     lm ? data("lm").catch(() => null) : null, // optional, unigram fallback
-    ziranma ? data("ziranma") : null,
+    ziranma && shuangpin == null && config?.shuangpin == null ? data("ziranma") : null,
   ]);
   const options = { max_candidates: 50, ...scheme, ...config };
+  if (shuangpin != null) options.shuangpin = shuangpin;
   const ctx = createContext(M, options, dict);
   try {
     if (model) loadBytes(M, ctx, M._np_load_lm, model);

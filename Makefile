@@ -53,7 +53,7 @@ all: native
 
 native: $(RUN_TESTS) vim
 
-# 单文件终端编辑器。内置词表、紧凑 bigram 和自然码，不依赖运行目录。
+# 单文件终端编辑器。内置词表、紧凑 bigram、双拼和键盘布局，不依赖运行目录。
 .PHONY: vim vim-test vim-dist npm-pack
 VIM := $(NATIVE_DIR)/szvim
 TTY_SRCS := $(wildcard terminal/*.cc)
@@ -69,7 +69,7 @@ vim-dist: $(VIM)
 $(NATIVE_DIR)/tty_%.o: terminal/%.cc | $(NATIVE_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
 
-$(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bigram.bin wasm/ziranma.json | $(NATIVE_DIR)
+$(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bigram.bin data/keyboard-layouts.json | $(NATIVE_DIR)
 	$(CXX) -I. -c $< -o $@
 
 $(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS)
@@ -113,7 +113,7 @@ $(CLI): $(LIB_OBJS) tools/cli.cc
 # 需要 em++ 在 PATH 中：source ../emsdk/emsdk_env.sh
 WASM_ESM := $(WASM_DIR)/naive_pinyin.mjs
 WASM_OBJS := $(patsubst %.cc,$(BUILD)/em/%.o,$(LIB_SRCS) $(EDITOR_SRCS))
-WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
+WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_shuangpin_schemes","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
 	  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","lengthBytesUTF8","stringToUTF8","HEAPU8"]' \
 	  -s MODULARIZE=1 \
 	  -s EXPORT_NAME=createNaivePinyin \
@@ -304,11 +304,22 @@ lm:
 	  --input data/msime-bigram.bin \
 	  --output data/naive_pinyin.bigram.bin --min-abs 1.0
 
-# 自然码双拼默认配置（前端作为默认 shuangpin map）
-ziranma: $(WASM_DIR)/ziranma.json
+# 修改 ime-editor.js 的布局后，更新独立二进制内置的同一份键位表。
+.PHONY: layouts
+layouts: | $(NATIVE_DIR)
+	node -e 'console.log(JSON.stringify(require("./ime-editor.js").LAYOUTS))' > $(NATIVE_DIR)/keyboard-layouts.json
+	cp $(NATIVE_DIR)/keyboard-layouts.json data/keyboard-layouts.json
 
-$(WASM_DIR)/ziranma.json: tools/gen_ziranma.py
-	python3 tools/gen_ziranma.py > $@
+# 自然码兼容表从 C++ 导出，供已有 npm 用户和 macOS 系统输入法使用。
+$(NATIVE_DIR)/gen_ziranma: tools/gen_ziranma.cc $(NATIVE_DIR)/shuangpin.o $(NATIVE_DIR)/syllable.o
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
+
+ziranma: $(NATIVE_DIR)/gen_ziranma
+	$< > $(NATIVE_DIR)/ziranma.json
+	cp $(NATIVE_DIR)/ziranma.json $(WASM_DIR)/ziranma.json
+
+$(WASM_DIR)/ziranma.json:
+	$(MAKE) ziranma
 
 clean:
 	rm -rf $(BUILD)

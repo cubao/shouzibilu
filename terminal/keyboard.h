@@ -3,6 +3,8 @@
 #include <deque>
 #include <string>
 
+#include "layout.h"
+
 namespace szvim {
 struct Event {
   std::string key;
@@ -11,10 +13,12 @@ struct Event {
 
 class Keyboard {
  public:
-  Keyboard();
+  explicit Keyboard(const KeyboardLayout& layout);
   Event Read(bool accepts_taps);
 
  private:
+  const KeyboardLayout& layout_;
+  std::string Key(int code, int mods = 0) const;
   int Byte(int timeout = -1);
   Event Escape();
   Event ReadPaste();

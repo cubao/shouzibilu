@@ -24,12 +24,12 @@ std::vector<Range> Editor::SelectionRanges() const {
 
 void Editor::ToggleVisual(Mode target) {
   op_ = waiting_ = 0;
-  column_.reset();
-  block_to_end_ = false;
   if (mode_ == target) {
     Escape();
     return;
   }
+  column_.reset();
+  block_to_end_ = false;
   if (!IsVisual()) anchor_ = pos_;
   mode_ = target;
 }
@@ -126,6 +126,8 @@ void Editor::VisualKey(char32_t c) {
     waiting_ = 'r';
     return;
   }
+  if (!c || View(U"xDC*dyc<>IApP").find(c) == View::npos) return;
+  RememberArea();
   if (c == 'x') c = 'd';
   if (mode_ == Mode::VisualBlock && (c == 'D' || c == 'C')) {
     c = c == 'C' ? 'c' : 'd';
@@ -175,6 +177,7 @@ void Editor::VisualKey(char32_t c) {
 }
 
 void Editor::ReplaceVisual(char32_t c) {
+  RememberArea();
   auto ranges = SelectionRanges();
   if (mode_ == Mode::VisualBlock) ExpandEdges(ranges, 'r');
   for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
@@ -202,6 +205,7 @@ void Editor::ReplaceVisual(char32_t c) {
 // Esc, never the keystrokes (which would relearn the same IME word N times).
 void Editor::BeginBlockInsert(char32_t op, const Block& block) {
   BlockInsert insertion{};
+  insertion.origin = block.rows.front().start;
   insertion.change = op == 'c';
   size_t removed = 0;
   for (auto r : block.rows) {
@@ -234,7 +238,10 @@ void Editor::FinishBlockInsert() {
   block_insert_.reset();
   if (pos_ <= insertion.start) {
     // I/A followed by Esc must not leave padding or split tabs behind.
-    if (!insertion.change && grouping_) UndoLast();
+    if (!insertion.change) {
+      if (grouping_) UndoLast();
+      pos_ = insertion.origin;
+    }
     return;
   }
   Text value = text_.substr(insertion.start, pos_ - insertion.start);
@@ -242,6 +249,7 @@ void Editor::FinishBlockInsert() {
     size_t at = it->first + value.size();
     Replace({at, at}, Text(it->second, ' ') + value);
   }
+  if (!insertion.change) pos_ = insertion.origin;
 }
 
 void Editor::OperateBlock(char32_t op, Block block) {

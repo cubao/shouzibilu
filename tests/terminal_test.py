@@ -1,9 +1,11 @@
 """Run the actual installed or standalone szvim under a pseudo-terminal."""
 
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import struct
@@ -14,6 +16,9 @@ import termios
 import time
 
 exe = str(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())
+# Ignore local preferences, then set explicit values in precedence tests.
+for key in ("SHOUZIBILU_KEYBOARDLAYOUT", "SHOUZIBILU_SHUANGPIN"):
+    os.environ.pop(key, None)
 esc = b"\x1b"
 shift = b"\x1b[57441;2:1u\x1b[57441;1:3u"
 
@@ -57,9 +62,124 @@ def edit(args, keys, expected=(), after_load=None, env=None, size=(24, 80)):
         os.close(master)
 
 
+def cli(*args, success=True):
+    result = subprocess.run([exe, *args], stdin=subprocess.DEVNULL, capture_output=True)
+    assert (result.returncode == 0) == success, (args, result.stderr)
+    return (result.stdout if success else result.stderr).decode()
+
+
+def physical(table, keys):
+    """Type a logical key sequence using US keyboard input bytes."""
+    inverse = {
+        char: us[code][shift]
+        for code, pair in table.items()
+        for shift, char in enumerate(pair)
+    }
+    return "".join(inverse.get(c, c) for c in keys).encode()
+
+
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)  # no repo assets or system Vim needed
     path = Path("note.txt")
+
+    # Flags must work even with no tty, outside the repo, including a safe
+    # export that never truncates a file the user has already customized.
+    help_text = cli("--help")
+    names = ["qwerty", "dvorak", "dvorak-mod", "colemak"]
+    schemes = {
+        "ziranma": "nihkuijx",
+        "xiaohe": "nihcuijp",
+        "microsoft": "nihkuijx",
+        "sogou": "nihkuijx",
+        "smartabc": "nihkvijx",
+        "jiajia": "nihdiijm",
+        "ziguang": "nihqiijd",
+        "guobiao": "nihcuijt",
+        "shoudao": "nihdeijr",
+    }
+    for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT"]:
+        assert option in help_text, option
+    layouts = {name: json.loads(cli("--export-layout", name)) for name in names}
+    us = layouts["qwerty"]
+    assert layouts["dvorak-mod"]["KeyF"] == ["i", "I"]
+    assert layouts["colemak"]["KeyL"] == ["i", "I"]
+    assert layouts["dvorak"]["Minus"] == ["[", "{"]
+    for name, table in layouts.items():
+        assert set(table) == set(us)
+        assert len(set(sum(table.values(), []))) == 95
+    target = Path("my keys.json")
+    cli("--export-keyboard-layout=dvorak(mod)", target)
+    assert json.loads(target.read_text()) == layouts["dvorak-mod"]
+    assert "File exists" in cli("--export-layout", "qwerty", target, success=False)
+    assert json.loads(target.read_text()) == layouts["dvorak-mod"]
+    assert "unknown" in cli("--shuangpin", "missing", success=False)
+    assert "unknown" in cli("--export-layout", "missing", success=False)
+    assert "missing value" in cli("--keyboard-layout", success=False)
+    assert "unknown" in cli("--layout", "missing.json", success=False)
+
+    # Remap editor commands, pinyin, shifted letters, and :wq, never paste.
+    for name, table in layouts.items():
+        flags = ["--keyboard-layout", name]
+        if name == "dvorak-mod":
+            flags = ["--keyboardlayout", "dvorak4tzx"]
+        if name == "colemak":
+            flags = ["--layout=colmak"]
+        keys = (
+            physical(table, "inihc ")
+            + shift
+            + physical(table, "Vim:?!")
+            + b"\x1b[200~Raw[]{}q;\x1b[201~"
+            + esc
+            + physical(table, ":wq\r")
+        )
+        path.write_bytes(b"")
+        edit([*flags, "--shuangpin", "xiaohe", path], keys)
+        assert path.read_text() == "你好Vim:?!Raw[]{}q;", (name, path.read_bytes())
+
+    # Files accept a full export as well as a few QWERTY overrides.
+    env = {**os.environ, "SHOUZIBILU_KEYBOARDLAYOUT": str(target), "SHOUZIBILU_SHUANGPIN": "xiaohe"}
+    path.write_bytes(b"")
+    edit([path], physical(layouts["dvorak-mod"], "inihc \x1b:wq\r"), env=env)
+    assert path.read_text() == "你好"
+    target.write_text(json.dumps({"KeyQ": ["i", "I"], "KeyI": ["q", "Q"], "KeyA": ["一", "壹"]}))
+    path.write_bytes(b"")
+    # Physical Q sends i, physical I sends the q at the end of :wq.
+    edit(["--layout", target, "--english", path], b"qaA\x1b:wi\r")
+    assert path.read_text() == "一壹"
+    for bad in ["{", "{}", '{"bad":["a","b"]}', '{"KeyA":["","X"]}', '{"KeyA":["X"]}']:
+        target.write_text(bad)
+        assert "--help" in cli("--layout", target, success=False)
+    env["SHOUZIBILU_KEYBOARDLAYOUT"] = "dvorak"
+    env["SHOUZIBILU_SHUANGPIN"] = "microsoft"
+    path.write_bytes(b"")
+    edit([path], physical(layouts["dvorak"], "ibzj; \x1b:wq\r"), env=env)
+    assert path.read_text() == "北京"
+    env["SHOUZIBILU_SHUANGPIN"] = env["SHOUZIBILU_KEYBOARDLAYOUT"] = "bad-default"
+    path.write_bytes(b"")
+    edit(["--full", "--layout=qwerty", path], b"inihao \x1b:wq\r", env=env)
+    assert path.read_text() == "你好"
+    for name, code in schemes.items():
+        path.write_bytes(b"")
+        edit(["--shuangpin=" + name, path], b"i" + code.encode() + b" \x1b:wq\r")
+        assert path.read_text() == "你好世界", (name, path.read_bytes())
+
+    # A Shift modifier without an alternate code still produces >.
+    path.write_bytes(b"one longer last\nX\nY\nZ\n")
+    edit([path], b"ciwnihao \x1bw.w.ujVj\x1b[46;2u>gv>:wq\r", ["VISUAL LINE"])
+    assert path.read_text() == "你好 你好 last\n        X\n        Y\nZ\n", path.read_bytes()
+    path.write_bytes(b"abcdefghij\n" * 12)
+    frame = edit([path], b"G$ini[,.]]]]]]]].\x1b\x1b:q!\r", [
+        " NORMAL   1:1    note.txt",
+        " NORMAL  12:10   note.txt",
+    ])
+    pages = re.findall(rb"ni \|  (\d+)/(\d+)", frame)
+    total = int(pages[0][1])
+    assert total > 1 and [int(a) for a, _ in pages[:4]] == [1, 1, 1, 2], pages
+    assert all(int(a) == total for a, _ in pages[-3:]), pages
+    path.write_bytes(b"x\n" * 999 + b"a" * 1000)
+    edit([path], b"G$:q\r", [" NORMAL 1000:1000  note.txt"])
+
+    path.unlink()
     edit(
         [path],
         b"inihao " + shift + b"vim" + esc + b"0xuw:q\r:wq\r",
@@ -122,8 +242,8 @@ with tempfile.TemporaryDirectory() as tmp:
         size=(9, 100),
     )
     assert b"\x1b[1;3H\x1b[?25h" in screen
-    assert b"\x1b[2;3H\x1b[0;30;46mni|" in screen
-    assert b"\x1b[5;4H\x1b[0;30;46mni|" in screen
+    assert b"\x1b[2;3H\x1b[0;30;46mni |" in screen
+    assert b"\x1b[5;4H\x1b[0;30;46mni |" in screen
     assert b"\x1b[7;1H\x1b[?25h" in screen
     assert b"Ctrl+Space" not in screen
 
@@ -172,5 +292,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.read_bytes() == b"a2"
 
 print(
-    "OK: standalone editor, modifier taps, line/block selections, popup placement, tabs, save/quit, terminal restore"
+    "OK: standalone editor, layouts, 9 double pinyin schemes, env/CLI, repeat, gv, "
+    "paging, modifiers, selections, popup, tabs, status, save/quit, terminal restore"
 )

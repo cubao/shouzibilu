@@ -18,16 +18,6 @@
 
 namespace szvim {
 namespace {
-constexpr auto help = R"(szvim [--english] [--ziranma] [--no-lm] [--] [file]
-  UTF-8 text, built-in full pinyin (or --ziranma double pinyin).
-  i/a/I/A/o/O insert, Esc cancel/normal, tap Control or Shift (F2 on legacy terminals).
-  v character, V line, Ctrl+V block, * search selection, / ? search, n N repeat, u undo.
-  :set nu! toggle line numbers, :set noet / :set et literal Tab / spaces (ts=sw=4).
-  :w [file] save, :q quit, :wq save & quit, :q! discard.
-  GPL-3.0. Dictionary: msime-dictionary dict-v2.1.21.
-  Bigram subset: Chinese Wikipedia contributors, CC BY-SA 4.0.
-)";
-
 volatile sig_atomic_t stopping = 0, resized = 0;
 void Stop(int sig) { stopping = sig; }
 void Resize(int) { resized = 1; }
@@ -103,10 +93,14 @@ bool Execute(View command, Document& file, const Editor& e, Text& message) {
   return false;
 }
 
-int Edit(Document& file, Engine& engine, bool english) {
+}  // namespace
+
+int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english) {
+  DisplayLocale locale;
+  Document file(path);
   Editor e(file.saved(), english);
   Terminal terminal;
-  Keyboard keyboard;
+  Keyboard keyboard(layout);
   Screen screen;
   Text message;
   bool quit = false;
@@ -133,43 +127,5 @@ int Edit(Document& file, Engine& engine, bool english) {
     }
   }
   return 128 + stopping;
-}
-}  // namespace
-
-int Run(const std::vector<std::string>& args) {
-  bool english = false, ziranma = false, lm = true, flags = true;
-  std::string path;
-  for (const auto& arg : args) {
-    if (flags && (arg == "--help" || arg == "-h")) {
-      std::fputs(help, stdout);
-      return 0;
-    }
-    if (flags && arg == "--")
-      flags = false;
-    else if (flags && arg == "--english")
-      english = true;
-    else if (flags && arg == "--ziranma")
-      ziranma = true;
-    else if (flags && arg == "--no-lm")
-      lm = false;
-    else if ((flags && arg.find('-') == 0) || !path.empty()) {
-      std::fputs(help, stderr);
-      return 2;
-    } else
-      path = arg;
-  }
-  if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-    std::fputs("szvim requires an interactive terminal. See --help.\n", stderr);
-    return 2;
-  }
-  try {
-    DisplayLocale locale;
-    Document file(path);
-    auto engine = BundledEngine(R"({"max_candidates":50})", ziranma, lm);
-    return Edit(file, *engine, english);
-  } catch (const std::exception& err) {
-    std::fprintf(stderr, "szvim: %s\n", err.what());
-    return 1;
-  }
 }
 }  // namespace szvim

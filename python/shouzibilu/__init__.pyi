@@ -32,6 +32,7 @@ class Editor:
         self,
         text: str = "",
         *,
+        shuangpin: Optional[str] = None,
         ziranma: bool = False,
         lm: bool = True,
         config: Optional[dict] = None,
@@ -69,6 +70,10 @@ class Editor:
     def composition(self) -> str: ...
     @property
     def candidates(self) -> list[str]: ...
+    @property
+    def page(self) -> int: ...
+    @property
+    def pages(self) -> int: ...
     @property
     def highlight(self) -> str: ...
 

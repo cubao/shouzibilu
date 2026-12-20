@@ -10,11 +10,11 @@
  * 用法：
  *   const inst = ImeEditor.attach(textarea, {
  *     getEngine: () => engine,          // createEngine() 返回的 Engine
- *     layout: "dvorak4tzx",             // qwerty | dvorak | dvorak4tzx | 自定义表
+ *     layout: "qwerty",                 // dvorak | dvorak-mod | colemak | 自定义表
  *     keyMode: "physical",              // physical | letter
  *     vim: true,
  *     punctStyle: "zh",                 // zh | en | tw
- *     pagingKeys: ",.",                 // 上一页/下一页；null 仅 PgUp/PgDn
+ *     pagingKeys: ",.",                 // 默认 , . 和 [ ]；null 仅 PgUp/PgDn
  *     mappings: {",check": "✅", ",date": "eval:return ..."},
  *     lineNumbers: true, expandTab: true,  // :set nu! / :set noet，ts=sw=4
  *     onSettings: ({lineNumbers, expandTab}) => {},
@@ -38,59 +38,62 @@
 "use strict";
 
 // ============================== 布局表 ==============================
-// e.code -> [unshifted, shifted]
-function rowsToLayout(rows) {
-  const t = {};
-  const put = (codes, chars, shifted) => {
-    for (let i = 0; i < codes.length; i++) t[codes[i]] = [chars[i], shifted[i]];
-  };
-  put("KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP".split(" "), rows[0], rows[1]);
-  put("KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL".split(" "), rows[2], rows[3]);
-  put("KeyZ KeyX KeyC KeyV KeyB KeyN KeyM".split(" "), rows[4], rows[5]);
-  // 数字行与符号键：三张布局一致（QWERTY 原位）
-  t.Backquote = ["`", "~"];
-  t.Digit1 = ["1", "!"]; t.Digit2 = ["2", "@"]; t.Digit3 = ["3", "#"];
-  t.Digit4 = ["4", "$"]; t.Digit5 = ["5", "%"]; t.Digit6 = ["6", "^"];
-  t.Digit7 = ["7", "&"]; t.Digit8 = ["8", "*"]; t.Digit9 = ["9", "("];
-  t.Digit0 = ["0", ")"];
-  t.Minus = ["-", "_"]; t.Equal = ["=", "+"];
-  t.BracketLeft = ["[", "{"]; t.BracketRight = ["]", "}"];
-  t.Backslash = ["\\", "|"];
-  t.Space = [" ", " "];
-  return t;
+// Each printable US key has a physical DOM code. The terminal uses the same
+// table, exported by "make layouts", with incoming QWERTY characters as keys.
+const CODE_ROWS = [
+  "Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal",
+  "KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Backslash",
+  "KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote",
+  "KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash",
+];
+const NUMBER_ROW = "`1234567890-=";
+const SHIFTED = Object.fromEntries([..."`1234567890-=[]\\;',./"]
+  .map((ch, i) => [ch, "~!@#$%^&*()_+{}|:\"<>?"[i]]));
+
+function rowsToLayout(...rows) {
+  const table = {};
+  for (const [n, chars] of rows.entries()) {
+    const codes = CODE_ROWS[n].split(" ");
+    if (chars.length !== codes.length) throw new Error("Invalid keyboard row " + n);
+    codes.forEach((code, i) => {
+      const ch = chars[i];
+      table[code] = [ch, SHIFTED[ch] || ch.toUpperCase()];
+    });
+  }
+  table.Space = [" ", " "];
+  return table;
 }
 
 const LAYOUTS = {
-  qwerty: rowsToLayout([
-    "qwertyuiop", "QWERTYUIOP",
-    "asdfghjkl", "ASDFGHJKL",
-    "zxcvbnm", "ZXCVBNM",
-  ]) ,
-  dvorak: rowsToLayout([
-    "',.pyfgcrl", "\"<>PYFGCRL",
-    "aoeuidhtns", "AOEUIDHTNS",
-    ";qjkxbmwvz", ":QJKXBMWVZ",
-  ]),
-  // tangzhixiong 的 dvorak 变体（见 shuangpin-heatmap/shuangpin_heatmap.py）
-  dvorak4tzx: rowsToLayout([
-    ";,.kyfgclz", ":<>KYFGCLZ",
-    "aoeiudrtsn", "AOEIUDRTSN",
-    "pqjhxbmwv", "PQJHXBMWV",
-  ]),
+  qwerty: rowsToLayout(NUMBER_ROW, "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"),
+  dvorak: rowsToLayout("`1234567890[]", "',.pyfgcrl/=\\", "aoeuidhtns-", ";qjkxbmwvz"),
+  // tangzhixiong 的 Dvorak 变体，见 shuangpin-heatmap/shuangpin_heatmap.py。
+  dvorak4tzx: rowsToLayout(NUMBER_ROW, ";,.kyfgclz[]\\", "aoeiudrtsn'", "pqjhxbmwv/"),
+  colemak: rowsToLayout(NUMBER_ROW, "qwfpgjluy;[]\\", "arstdhneio'", "zxcvbkm,./"),
 };
-// 标点键三张布局不同（分号/引号/逗号/句号/斜杠位置都动过），单独补。
-function setPunct(t, semi, quote, comma, period, slash) {
-  t.Semicolon = semi; t.Quote = quote; t.Comma = comma;
-  t.Period = period; t.Slash = slash;
+
+function layoutTable(layout) {
+  if (typeof layout === "string") {
+    const id = layout.toLowerCase().replace(/[ _()（）-]/g, "");
+    const name = id === "dvorakmod" ? "dvorak4tzx" : id === "colmak" ? "colemak" : id;
+    if (!Object.hasOwn(LAYOUTS, name)) throw new Error("未知键盘布局 " + layout);
+    return LAYOUTS[name];
+  }
+  // A custom file can be a full export or just the keys changed from QWERTY.
+  if (!layout || Array.isArray(layout) || typeof layout !== "object" || !Object.keys(layout).length)
+    throw new TypeError("键盘布局应为非空 JSON 对象");
+  const table = { ...LAYOUTS.qwerty };
+  for (const [code, pair] of Object.entries(layout)) {
+    if (!Object.hasOwn(table, code)) throw new Error("未知键位 " + code);
+    if (!Array.isArray(pair) || pair.length !== 2 ||
+        pair.some(ch => typeof ch !== "string" || !/^[^\x00-\x1f\x7f-\x9f\ud800-\udfff]$/u.test(ch)))
+      throw new TypeError(code + " 需要两个可打印字符");
+    if (code === "Space" && pair[0] !== pair[1])
+      throw new Error("终端无法区分空格和 Shift+空格");
+    table[code] = pair.slice();
+  }
+  return table;
 }
-setPunct(LAYOUTS.qwerty, [";", ":"], ["'", "\""], [",", "<"], [".", ">"], ["/", "?"]);
-setPunct(LAYOUTS.dvorak, ["s", "S"], ["-", "_"], ["w", "W"], ["v", "V"], ["z", "Z"]);
-setPunct(LAYOUTS.dvorak4tzx, ["n", "N"], ["'", "\""], ["w", "W"], ["v", "V"], ["/", "?"]);
-// 注：dvorak 的 Minus 在 Quote 位、Quote 在 Slash 上方 Row1；
-// 标准 dvorak 完整标点：Quote 位是 '-' 简化处理如上（Semicolon='s' 等
-// 已由字母行覆盖的键以字母为准，这里只补物理标点位的产出）。
-// dvorak: 物理 Semicolon 产出 's'（字母），物理 Quote 在 Row1 之外——
-// 标准 dvorak 把 '-' 放在物理 Quote 位，'/' 位产出 'z'。保持上表。
 
 const DEFAULT_MAPPINGS = {
   ",check": "✅",
@@ -189,6 +192,7 @@ function attach(textarea, opts) {
 
   if (!textarea || textarea.tagName !== "TEXTAREA" || !textarea.parentNode)
     throw new TypeError("attach requires a mounted textarea");
+  let table = layoutTable(cfg.layout);
   const session = createSession(() => cfg.getEngine());
   const originalStyle = textarea.getAttribute("style");
   const events = new AbortController();
@@ -422,8 +426,7 @@ function attach(textarea, opts) {
     if (cfg.keyMode === "letter") {
       return e.key.length === 1 ? e.key : null;
     }
-    const table = typeof cfg.layout === "string" ? LAYOUTS[cfg.layout] : cfg.layout;
-    const entry = table && table[e.code];
+    const entry = table[e.code];
     if (!entry) return e.key.length === 1 ? e.key : null;  // 未覆盖键 fallback e.key
     return e.shiftKey ? entry[1] : entry[0];
   }
@@ -596,7 +599,7 @@ function attach(textarea, opts) {
   const style = document.createElement("style");
   style.textContent =
     ".ime-caret{display:inline-block;width:2px;height:1.1em;background:#4a90d9;" +
-    "vertical-align:text-bottom;margin:0 -1px;animation:ime-blink 1s step-start infinite}" +
+    "vertical-align:text-bottom;margin:0 -1px 0 .25em;animation:ime-blink 1s step-start infinite}" +
     "@keyframes ime-blink{50%{opacity:0}}" +
     ".ime-backdrop mark{background:#ffe58a;color:transparent;border-radius:2px}" +
     ".ime-backdrop mark.ime-hl-cur{background:#ffab4d}" +
@@ -607,6 +610,7 @@ function attach(textarea, opts) {
 
   const view = {
     setOption(o) {
+      if (Object.hasOwn(o, "layout")) table = layoutTable(o.layout);
       Object.assign(cfg, o);
       configure(!!o.mappings || !!o.getEngine || !!o.cancel);
     },
@@ -617,8 +621,7 @@ function attach(textarea, opts) {
     focus: () => textarea.focus(),
     sendKey(d) { onKeydown({ preventDefault() {}, ...d }); },
     sendKeyUp: onKeyup,
-    getLayoutTable: () =>
-      (typeof cfg.layout === "string" ? LAYOUTS[cfg.layout] : cfg.layout) || LAYOUTS.qwerty,
+    getLayoutTable: () => table,
     getCaretPixel: (markerCh) => caretPixel(markerCh),
     destroy() {
       if (signal.aborted) return;
@@ -643,7 +646,7 @@ function attach(textarea, opts) {
   }
 }
 
-const ImeEditor = { attach, createSession, createContext, loadBytes, LAYOUTS, DEFAULT_MAPPINGS };
+const ImeEditor = { attach, createSession, createContext, loadBytes, layoutTable, LAYOUTS, DEFAULT_MAPPINGS };
 if (typeof module !== "undefined" && module.exports) module.exports = ImeEditor;
 if (typeof window !== "undefined") global.ImeEditor = ImeEditor;
 })(typeof window !== "undefined" ? window : globalThis);

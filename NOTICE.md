@@ -2,7 +2,8 @@
 
 程序按 GPL-3.0 分发，见 LICENSE。拼音词格、语言模型读取与评分移植自
 [水杉输入法 msime](https://github.com/metasequoiaime/msime/tree/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/lattice)
-（GPL-3.0）。模态编辑核心由本项目实现。
+（GPL-3.0）。[双拼键位表](https://github.com/metasequoiaime/msime/blob/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/shuangpin/profile.rs)
+也取自同一版本，由本项目按现有音节表生成双键码并保留旧自然码别名。模态编辑核心由本项目实现。
 
 拼音词表由 [msime-dictionary dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)
 的 msime-pinyin.db 转换，筛选并量化权重，保留词库的自动拼句排除规则。

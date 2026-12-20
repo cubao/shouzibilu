@@ -8,7 +8,7 @@
 即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
 终端、Python 和网页共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
-词典、自然码和紧凑语言模型都随项目提供，可离线使用。
+词典、九种双拼方案、键盘布局和紧凑语言模型都随项目提供，可离线使用。
 
 ## 编译独立编辑器
 
@@ -47,7 +47,10 @@ cmake --build build/cmake --parallel
 | 命令或选项 | 作用 |
 |---|---|
 | `szvim [file]` | 新建或打开一个 UTF-8 文本文件，默认中文全拼 |
-| `--ziranma` / `--english` | 使用自然码双拼 / 初始英文，二者可组合 |
+| `--shuangpin 方案` | 选择双拼。`--ziranma` 是自然码的快捷选项，`--full` 切回全拼 |
+| `--keyboard-layout 布局或路径` | 默认 `qwerty`，也可写 `--layout` 或 `--keyboardlayout` |
+| `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |
+| `--english` | 第一次进入 Insert 时使用英文 |
 | `--no-lm` | 跳过 bigram，使用 unigram 分段解码 |
 | `:w` / `:w 新路径` | 保存 / 另存并切换到新路径，拒绝覆盖另一个已有文件 |
 | `:q` / `:q!` | 退出 / 丢弃修改退出 |
@@ -56,6 +59,55 @@ cmake --build build/cmake --parallel
 终端用临时文件写完再替换，保留已有文件的 LF 或 CRLF 风格和末尾换行习惯。
 若磁盘内容已改变，会要求另存。混合 LF/CRLF、非 UTF-8 和二进制文件不支持。
 终端只在当前会话中学习选词。使用支持 bracketed paste 的终端粘贴时，文字直接插入。
+
+### 选择双拼和键盘布局
+
+运行 `szvim --help` 可列出全部方案和参数。双拼和布局各自按 **命令行参数 → 环境变量 → 默认值** 取值。
+终端默认全拼和 QWERTY。比如想平时用自然码和修改版 Dvorak，偶尔切换小鹤或全拼，可以这样启动。
+
+```sh
+export SHOUZIBILU_SHUANGPIN=ziranma
+export SHOUZIBILU_KEYBOARDLAYOUT=dvorak-mod
+szvim note.txt
+szvim --shuangpin xiaohe note.txt
+szvim --full --layout qwerty Makefile
+```
+
+| `--shuangpin` | 方案 | 输入「你好世界」 |
+|---|---|---|
+| `full` | 全拼 | `nihaoshijie` |
+| `ziranma` | 自然码 | `nihkuijx` |
+| `xiaohe` | 小鹤 | `nihcuijp` |
+| `microsoft` | 微软 | `nihkuijx` |
+| `sogou` | 搜狗 | `nihkuijx` |
+| `smartabc` | 智能 ABC | `nihkvijx` |
+| `jiajia` | 拼音加加 | `nihdiijm` |
+| `ziguang` | 紫光 | `nihqiijd` |
+| `guobiao` | 国标 | `nihcuijt` |
+| `shoudao` | 首道 | `nihdeijr` |
+
+微软、搜狗、紫光用 `;` 输入韵母 `ing`，例如微软双拼 `bzj;` 是「北京」。
+只有当前音节能和 `;` 拼成有效编码时才把它当韵母，其他位置仍可输入分号。
+
+键盘布局可选 `qwerty`、`dvorak`、`dvorak-mod`（原 `dvorak4tzx`）和 `colemak`（也接受 `colmak`）。
+终端按收到的美式 QWERTY 字符重映射，影响普通命令、输入、搜索和 `:wq` 等命令行操作。
+**如果系统已在用所需布局，终端保留 `qwerty` 即可**，避免二次转换。
+网页的「物理键」使用 `e.code` 读取物理位置，「字母」使用系统产生的 `e.key`。
+
+```sh
+szvim --export-layout dvorak-mod my-keys.json
+# 编辑 my-keys.json 后，按路径加载
+szvim --layout ./my-keys.json note.txt
+export SHOUZIBILU_KEYBOARDLAYOUT="$PWD/my-keys.json"
+```
+
+四种内置布局都能导出。直接指定输出文件会拒绝覆盖已有文件。网页的布局菜单也能导入、导出这份 JSON。
+键名是物理键位，每对字符依次为普通键和 Shift 键。只写一部分键时，其余沿用 QWERTY。
+例如下面的文件交换 `Q` 和 `I`，按物理 `Q` 就会进入 Insert。空格键的两个字符须相同。
+
+```json
+{"KeyQ": ["i", "I"], "KeyI": ["q", "Q"]}
+```
 
 ## 按键速查
 
@@ -69,14 +121,20 @@ cmake --build build/cmake --parallel
 | 操作符 | `d c y > <` 加移动或文本对象，`dd cc yy >> <<` 操作整行 |
 | 文本对象 | `iw aw`、引号、括号，含中文弯引号、（）【】《》「」。例如 `ci"`、`da(` |
 | 删除、粘贴、撤销 | `x p P u`，一次插入含组词作为一组撤销 |
+| 重复修改 | `.` 在新位置重复上次修改，包括 `ciw` 到 Esc 之间已上屏的内容 |
 | 合并和替换 | `J` 补空格合并下一行，`gJ` 直接合并，`r` 加字符替换，`r` 加回车拆行 |
 | 选择 | `v` 按字符、`V` 按整行、`Ctrl+V` 按矩形块。`o` 交换两端，重复当前选择键或按 Esc 退出 |
+| 重选 | `gv` 恢复上次选区及其模式。在 Visual 中按 `gv` 交换当前和上次选区 |
 | 选区操作 | `d x` 删除、`c` 修改、`y` 复制、`p P` 粘贴、`r` 替换、`> <` 缩进。块选还可用 `I A` 批量插入 |
 | 选区搜索 | Visual 下 `*` 按原文搜索，含中文、跨行和 `.*` 等字面字符。自动回绕，`n N` 继续 |
 | 输入搜索 | `/` 向前、`?` 反向，支持拼音选词和英文直输。实时跳转、高亮，回车接受，Esc 取消 |
 | 取消 | Esc、`Ctrl+[`、`Ctrl+C` 等效。Normal 下清除高亮，仍可用 `n N` 找回 |
 
+**重复**　在 `one longer last` 的第一个词上按 `ciw`，用拼音输入「你好」，按 Esc。再按 `w.w.`，
+结果是 `你好 你好 你好`。每次 `.` 都重新找当前位置的词，复用已上屏的文字，不再选词或调频。每次可用 `u` 单独撤销。
+
 **行选**　`Vjd` 删除当前行及下一行。`Vky` 复制当前行及上一行，再用 `p` 粘到当前行下方。
+`Vjj>` 缩进三行，`gv` 重新选中这三行，再按 `>` 或 `<` 调整。连按 `Vjj>>gv` 也可以重选。
 
 **块选**　`Ctrl+V` 后用 `hjkl` 框选，`I` 在各行左边插入，`A` 在右边追加。也可用 `$A`
 追加到各行末尾。先在第一行输入中文或英文，上屏后按 Esc 应用到其余行，`u` 一次撤销整次修改。
@@ -84,14 +142,14 @@ cmake --build build/cmake --parallel
 保留选区以外的列。块选后按 `r#`，每个选中的显示列填一个 `#`，包括 Tab 占用的列。
 网页插入模式保留 `Ctrl+V` 的粘贴行为。
 
-范围刻意保持精简，支持单缓冲区和字面搜索。没有宏、计数、`.` 重复、正则、
+范围刻意保持精简，支持单缓冲区和字面搜索。没有宏、计数、正则、
 语法高亮或 Tree-sitter。核心按 Unicode 码点移动，扩展汉字和单码点 emoji 不会被拆成两个代理单元。
 组合音标、ZWJ 表情等多码点字形可能需要多次移动。
 
 ### 行号与缩进
 
 Normal 下输入命令后按回车。网页也可以点工具栏的「行号」和「展开 Tab」。
-网页记住这两个开关，终端设置只影响当前会话。
+网页记住这两个开关，终端设置只影响当前会话。终端状态栏 `行:列` 的行号右对齐、列号左对齐，分别至少占三格。
 
 | 命令 | 效果 |
 |---|---|
@@ -108,7 +166,8 @@ Normal 下输入命令后按回车。网页也可以点工具栏的「行号」�
 - 小写字母输入拼音，`'` 分隔音节。空格选首项，`1–9` 选当前页候选。回车将拼音原样写入。
 - 预编辑时 `← → Home End` 在音节边界间移动，只查光标前的前缀。选完前缀可以接着选余下的字。
   Insert 会学习选词和分段组成的新词，搜索不会改变词频。
-- `, .` 或 PageUp / PageDown 翻页。其余标点先提交首选。Shift 加字母提交首选并写入大写字母。
+- 有候选时，`,` 或 `[` 上一页，`.` 或 `]` 下一页，PageUp / PageDown 也可用。到首页或末页后停住。
+  其余标点先提交首选。Shift 加字母提交首选并写入大写字母。
 - 单按 Control、Shift 或 `F2` 切换中英文。Esc 先清掉未提交的拼音，再按一次回到 Normal。
 - Insert 中在文首或空白后输入 `,check` 再按空格可写入 ✅。普通逗号后跟空格不会打开动态词。
 
@@ -117,10 +176,19 @@ Normal 下输入命令后按回车。网页也可以点工具栏的「行号」�
 在虚拟环境中安装本地源码。构建时用 scikit-build-core 和 nanobind，Python 3.9 及以上。
 
 ```sh
-python -m pip install .
-szvim note.txt
-python -m shouzibilu --ziranma note.txt
+python3 -m pip install .
+python3 -m shouzibilu                              # 查看入口说明
+python3 -m shouzibilu.szvim --help                 # 查看全部编辑器参数
+python3 -m shouzibilu.szvim --shuangpin xiaohe note.txt
+szvim note.txt                                     # 与 .szvim 相同
+python3 -m shouzibilu.install --print-path         # 仅显示包内二进制的位置
+python3 -m shouzibilu.install                      # 复制到 ~/.local/bin/szvim
+python3 -m shouzibilu.install --dir ./bin          # 或指定目录
 ```
+
+wheel 编译并携带完整的 `szvim` 和 Python 扩展。pip 安装后即可使用 `szvim`。
+若要在虚拟环境之外使用，可运行 `shouzibilu.install` 复制单文件程序。它不会修改 PATH，已有同名文件时需显式加 `--force`。
+旧用法 `python3 -m shouzibilu --ziranma note.txt` 仍可启动编辑器。
 
 包也提供无界面的编辑器，适合脚本与按键回放。
 
@@ -137,18 +205,19 @@ assert (e.text, e.highlight, e.cursor) == ("你好你好", "你好", 2)
 saved = e.dump_user()
 ```
 
-`Editor(text="", ziranma=False, lm=True, config=None)` 接受初始正文与引擎配置。
+`Editor(text="", *, shuangpin=None, ziranma=False, lm=True, config=None)` 接受初始正文与引擎配置。
+例如 `Editor(shuangpin="xiaohe")`。`ziranma=True` 保留兼容。脚本直接传入逻辑按键，没有物理键重映射。
 `key` 一次接收一个字符或命名按键（如 `"Control"`、`"Ctrl+V"`、`"ArrowLeft"`），`paste` 直接写入字符串。
 `selection` 为左闭右开的码点区间。块选时它折叠在光标处，`ranges` 给出每行的选区。
 `line_numbers` 与 `expand_tab` 返回当前开关，`command` 和 `message` 是正在输入的命令与反馈。
-`query`、`segment` 分别给出候选与音节边界。
+`query`、`segment` 分别给出候选与音节边界。`candidates` 是当前页，`page` 从 0 开始，`pages` 是总页数。
 下次创建时传入 `config={"user_freq": saved}` 可恢复学习记录。
 
 ## 网页和 npm
 
 直接体验可运行 `make demo`，在浏览器打开 [localhost:8000](http://localhost:8000/)。
 网页默认自然码双拼，`nihk` 加空格输入「你好」。全拼、模糊音、标点和候选翻页键可以切换。
-物理键模式按 `e.code` 和布局表解释按键，支持 qwerty、dvorak 和 dvorak4tzx。
+布局默认 QWERTY，支持上面列出的全部布局和自定义 JSON。虚拟键盘按当前双拼方案显示声母和韵母提示。
 页面底部可展开触屏虚拟键盘。正文、学习数据、设置和动态词草稿保存在当前站点的 localStorage。
 
 在自己的应用中，使用 `@cubao/naive-pinyin/browser` 入口。先运行 `make npm`，
@@ -162,7 +231,7 @@ vim.focus();
 // 卸载组件时调用 vim.destroy()
 ```
 
-也可传入容器 DOM 节点，读取 `vim.textarea.value` 获取正文。默认全拼，双拼用 `{ ziranma: true }`。
+也可传入容器 DOM 节点，读取 `vim.textarea.value` 获取正文。默认全拼，双拼可用 `{ shuangpin: "xiaohe", layout: "dvorak-mod" }`。旧选项 `{ ziranma: true }` 仍可用。
 打包工具若不处理 `new URL(..., import.meta.url)`，需复制静态资源并设置 `assetsBase`。
 原有 Node `createEngine`、`imeEditor.attach` 与虚拟键盘继续可用。
 完整示例、静态文件清单和生命周期见 [npm/README.md](npm/README.md)。
@@ -194,6 +263,8 @@ make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
 ./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
 
+make layouts              # 修改 ime-editor.js 布局后，同步终端用的键位表
+make ziranma              # 从 C++ 双拼定义更新兼容用自然码 JSON
 make wasm smoke           # 需 em++，构建并用 Node 验证
 make npm-test             # 组装 npm/ 并验证引擎和编辑会话
 make npm-pack             # 自测通过后在 dist/ 生成 .tgz
@@ -251,7 +322,7 @@ python3 tools/eval_msime.py ../msime/resources/eval
 
 代码按 **GPL-3.0-only** 分发，见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)。
 词格解码、评分系数与 MSNG 表格式移植自 [msime](https://github.com/metasequoiaime/msime)，
-具体落在 `naive_pinyin/src/lattice*` 和 `ngram.*`。
+具体落在 `naive_pinyin/src/lattice*` 和 `ngram.*`。双拼声韵母和零声母编码参考[水杉方案表](https://github.com/metasequoiaime/msime/blob/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/shuangpin/profile.rs)。
 [水杉词典的署名与修改说明](https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md)
 适用于由 `msime-pinyin.db` 转换的词表。
 语言模型由水杉从[中文维基百科贡献者的正文](https://dumps.wikimedia.org/zhwiki/20260901/)统计而得，

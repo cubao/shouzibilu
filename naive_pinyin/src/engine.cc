@@ -91,15 +91,33 @@ std::vector<MatchCandidate> EngineImpl::Lookup(const std::string& input,
   return matcher.Match(input);
 }
 
-std::string EngineImpl::Query(const std::string& input) const {
-  // 输入校验：只接受小写字母和音节分隔符。
-  for (char ch : input) {
-    if (!(ch >= 'a' && ch <= 'z') && ch != '\'') {
-      nlohmann::json err;
-      err["error"] = "invalid input: only a-z and ' allowed";
-      err["input"] = input;
-      return err.dump();
+bool EngineImpl::CanTypeSemicolon(const std::string& raw, size_t caret) const {
+  if (!caret || caret > raw.size() || config_.shuangpin_map.empty()) return false;
+  auto start = raw.rfind('\'', caret - 1) + 1;
+  return (caret - start) % 2 && HasSemicolonFinal(raw[caret - 1]);
+}
+
+bool EngineImpl::HasSemicolonFinal(char initial) const {
+  return config_.shuangpin_map.count(std::string{initial, ';'});
+}
+
+bool EngineImpl::ValidInput(const std::string& input) const {
+  size_t start = 0;
+  for (size_t i = 0; i < input.size(); ++i) {
+    char ch = input[i];
+    if (ch == '\'') {
+      start = i + 1;
+    } else if (ch < 'a' || ch > 'z') {
+      if (ch != ';' || !((i - start) % 2) || !HasSemicolonFinal(input[i - 1])) return false;
     }
+  }
+  return true;
+}
+
+std::string EngineImpl::Query(const std::string& input) const {
+  if (!ValidInput(input)) {
+    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
+                          {"input", input}}.dump();
   }
 
   nlohmann::json out;
@@ -121,14 +139,9 @@ std::string EngineImpl::Query(const std::string& input) const {
 }
 
 std::string EngineImpl::Segment(const std::string& input) const {
-  // 输入校验：与 Query 一致，只接受小写字母和音节分隔符。
-  for (char ch : input) {
-    if (!(ch >= 'a' && ch <= 'z') && ch != '\'') {
-      nlohmann::json err;
-      err["error"] = "invalid input: only a-z and ' allowed";
-      err["input"] = input;
-      return err.dump();
-    }
+  if (!ValidInput(input)) {
+    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
+                          {"input", input}}.dump();
   }
 
   auto result = Split(input);

@@ -84,6 +84,16 @@ class Editor {
   const Options& options() const { return options_; }
 
  private:
+  struct Point {
+    size_t row, col;
+  };
+  struct Area {
+    Mode mode;
+    Point anchor, cursor;
+    std::optional<size_t> desired;
+    bool to_end;
+    size_t id;
+  };
   // Undo groups contain only replaced runs. One insertion including c/o is a single edit.
   struct Edit {
     size_t start, inserted;
@@ -92,12 +102,34 @@ class Editor {
   struct Undo {
     size_t cursor;
     std::vector<Edit> edits;
+    std::optional<Area> area;
   };
   std::deque<Undo> undo_;
   bool grouping_ = false;
   void Replace(Range range, View value);
   void UndoLast();
   void Insert(View value);
+  // A change is the resolved Normal command plus committed text. Repeating a
+  // change never has to replay preedit, candidate choices or language toggles.
+  struct Change {
+    char32_t op, prefix;
+    std::string key;
+    std::optional<Area> visual;
+    Text inserted;
+    size_t erase_left = 0, erase_right = 0;
+    bool repeat_block = false;
+  };
+  std::optional<Area> last_area_;
+  size_t area_id_ = 0;
+  std::optional<Change> last_change_, inserting_;
+  size_t insert_start_ = 0;
+  bool changed_before_insert_ = false;
+  void RememberArea();
+  void AdjustArea(size_t at, View removed, View added);
+  void SelectArea(const Area& area, bool relative);
+  void NormalInput(const std::string& key);
+  void FinishRecording();
+  void Repeat();
   void NormalKey(const std::string& key);
   void CommandKey(const std::string& key);
   void SetOptions(View args);
@@ -157,7 +189,7 @@ class Editor {
   size_t register_width_ = 0;
   bool block_to_end_ = false;
   struct BlockInsert {
-    size_t start;
+    size_t start, origin;
     bool change;
     std::vector<std::pair<size_t, size_t>> targets;  // offset, spaces to pad
   };

@@ -66,6 +66,156 @@ TEST(editor, composition_and_grouped_undo) {
   ASSERT(f.e.mode() == Mode::Normal);
 }
 
+TEST(editor, repeat_change_uses_the_current_object_and_committed_text) {
+  Fixture f(U"one longer last");
+  f.Type(U"ciwnihao \033");
+  ASSERT_EQ(f.e.text(), U"你好 longer last");
+  ASSERT_EQ(f.e.commits(), 1u);
+  f.Type(U"w.w.");
+  ASSERT_EQ(f.e.text(), U"你好 你好 你好");
+  ASSERT_EQ(f.e.commits(), 1u);
+  f.Type(U"uu");
+  ASSERT_EQ(f.e.text(), U"你好 longer last");
+  f.Type(U".");
+  ASSERT_EQ(f.e.text(), U"你好 你好 last");
+  f.Type(U"uggciw");
+  f.Key("Control");
+  f.Type(U"testz");
+  f.Key("Backspace");
+  f.Type(U"\033ww.");
+  ASSERT_EQ(f.e.text(), U"test好 test last");
+}
+
+TEST(editor, repeat_changes_survive_navigation_undo_and_cancel) {
+  Fixture f(U"one two three");
+  f.Type(U"ciw");
+  f.Key("Control");
+  f.Type(U"Hello\033wi\033w.");
+  ASSERT_EQ(f.e.text(), U"Hello Hello three");
+  f.Type(U"u.");
+  ASSERT_EQ(f.e.text(), U"Hello Hello three");
+  f.Type(U"wciw");
+  f.e.Paste(U"📚书");
+  f.Type(U"\033gg.");
+  ASSERT_EQ(f.e.text(), U"📚书 Hello 📚书");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"Hello Hello 📚书");
+  f.Type(U"ggx.");
+  ASSERT_EQ(f.e.text(), U"llo Hello 📚书");
+  f.Type(U"r.l.");
+  ASSERT_EQ(f.e.text(), U"..o Hello 📚书");
+  f.Type(U"0i#\033w.");
+  ASSERT_EQ(f.e.text(), U"#..#o Hello 📚书");
+}
+
+TEST(editor, dot_preserves_cancellation_of_a_block_insert) {
+  Fixture f(U"ab\ncd\nef\n");
+  f.Key("Ctrl+V");
+  f.Type(U"jI");
+  f.Key("Delete");  // deleting beyond the insertion cancels the other rows
+  f.Type(U"X\033");
+  ASSERT_EQ(f.e.text(), U"Xb\ncd\nef\n");
+  f.Type(U"jj0.");
+  ASSERT_EQ(f.e.text(), U"Xb\ncd\nXf\n");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"Xb\ncd\nef\n");
+}
+
+TEST(editor, repeat_ciw_on_an_empty_line_and_other_text_objects) {
+  Fixture f(U"one\n\nlast");
+  f.Type(U"ciwX\033j.j.");
+  ASSERT_EQ(f.e.text(), U"X\nX\nX");
+  f.Type(U"uu");
+  ASSERT_EQ(f.e.text(), U"X\n\nlast");
+  Fixture nested(U"(one)\n(two words)\nno pair\n(four)");
+  nested.Type(U"ci(ni \033j.j.j.");
+  ASSERT_EQ(nested.e.text(), U"(你)\n(你)\nno pair\n(你)");
+  ASSERT_EQ(nested.e.commits(), 1u);
+  nested.Type(U"ggcc!\033j.");
+  ASSERT_EQ(nested.e.text(), U"！\n！\nno pair\n(你)");
+}
+
+TEST(editor, repeat_block_append_starts_at_the_left_edge) {
+  Fixture f(U"ab\ncd\nef\ngh");
+  f.Key("Ctrl+V");
+  f.Type(U"jA##\033");
+  ASSERT_EQ(f.e.cursor(), 0u);
+  f.Type(U"jj.");
+  ASSERT_EQ(f.e.text(), U"a##b\nc##d\ne##f\ng##h");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"a##b\nc##d\nef\ngh");
+}
+
+TEST(editor, gv_follows_changes_above_and_inside_the_selection) {
+  Fixture f(U"x\na\nb\ny");
+  f.Type(U"jVj>ggO#\033gv>");
+  ASSERT_EQ(f.e.text(), U"#\nx\n        a\n        b\ny");
+  f.Type(U"ggddgv<");
+  ASSERT_EQ(f.e.text(), U"x\n    a\n    b\ny");
+  f.Type(U"o#\033gv>");
+  ASSERT_EQ(f.e.text(), U"x\n        a\n    #\n        b\ny");
+  f.Type(U"uugv<");
+  ASSERT_EQ(f.e.text(), U"x\na\nb\ny");
+  f.Type(U"gvdugv>");
+  ASSERT_EQ(f.e.text(), U"x\n    a\n    b\ny");
+}
+
+TEST(editor, gv_after_line_shift_preserves_rows_and_orientation) {
+  Fixture f(U"a\nbc\nc\nd");
+  f.Type(U"Vjj>>gv");
+  ASSERT(f.e.mode() == Mode::VisualLine);
+  ASSERT_EQ(f.e.text(), U"    a\n    bc\n    c\nd");
+  ASSERT_EQ(f.e.Selection().end, f.e.text().find('d'));
+  f.Type(U">Ggv<");
+  ASSERT_EQ(f.e.text(), U"    a\n    bc\n    c\nd");
+  f.Type(U"gv<");
+  ASSERT_EQ(f.e.text(), U"a\nbc\nc\nd");
+  f.Type(U"GVkk\033gggv");
+  ASSERT(f.e.mode() == Mode::VisualLine && f.e.Reversed());
+  ASSERT_EQ(f.e.Selection().start, 2u);
+  ASSERT_EQ(f.e.Selection().end, f.e.text().size());
+  f.Type(U"\033ggVj>.");
+  ASSERT_EQ(f.e.text(), U"        a\n        bc\nc\nd");
+  f.Type(U"u");
+  ASSERT_EQ(f.e.text(), U"    a\n    bc\nc\nd");
+}
+
+TEST(editor, gv_restores_character_and_block_and_swaps) {
+  Fixture f(U"abc\n123\nXYZ");
+  f.Type(U"gv");
+  ASSERT(f.e.mode() == Mode::Normal);
+  f.Type(U"vl\033Ggv");
+  ASSERT(f.e.mode() == Mode::Visual);
+  ASSERT_EQ(f.e.Selection().end, 2u);
+  f.Type(U"\033ggl");
+  f.Key("Ctrl+V");
+  f.Type(U"jjyGgv");
+  ASSERT(f.e.mode() == Mode::VisualBlock);
+  ASSERT_EQ(f.e.SelectionRanges()[1].start, 5u);
+  f.Type(U"\033ggVgv");
+  ASSERT(f.e.mode() == Mode::VisualBlock);
+  f.Type(U"gv");
+  ASSERT(f.e.mode() == Mode::VisualLine);
+}
+
+TEST(editor, both_paging_pairs_clamp_at_ends) {
+  Fixture f;
+  f.Type(U"ini[,,");
+  ASSERT_EQ(f.e.composition().page, 0u);
+  f.Type(U"]..]");
+  f.Key("PageDown");
+  ASSERT_EQ(f.e.composition().page, 1u);
+  f.Type(U"[");
+  f.Key("PageUp");
+  ASSERT_EQ(f.e.composition().page, 0u);
+  f.Type(U".,]1[]");
+  ASSERT_EQ(f.e.text(), U"匿【】");
+  f.Type(U"\033/ni].");
+  ASSERT_EQ(f.e.composition().page, 1u);
+  f.Type(U"[,,");
+  ASSERT_EQ(f.e.composition().page, 0u);
+}
+
 TEST(editor, paging_and_raw) {
   Fixture f;
   f.Type(U"ini. ");

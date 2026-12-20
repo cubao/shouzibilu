@@ -22,14 +22,18 @@ vim.focus();
 用 `v` 选字符、`V` 选整行、`Ctrl+V` 选矩形。块选后 `I`、`A`、`c` 支持多行输入，Esc 应用到其余行。
 插入时 `Ctrl+V` 仍然粘贴。Normal 和 Visual 中的命令直接交给编辑器。
 有拼音未上屏时，第一次 Esc 取消拼音，再按 Esc 回到 Normal。
+有候选时 `,` 和 `[` 翻上一页，`.` 和 `]` 翻下一页，首页和末页不循环。
+
+用 `ciw` 替换一个词，输入文字后按 Esc。移到另一个词按 `.`，即可复用刚才的修改。
+重复中文时直接插入上屏结果，不会再次调频。`Vj>` 缩进两行，接着 `gv` 恢复原来的行选区。
 
 `attachVim` 接受选择器、已挂载的 `textarea`，或 `div`、`section`、`article`、`main` 容器。
 传入容器时会在其中创建一个新文本框。编辑时文本框照常发出可冒泡的 `input` 事件。
 
 ```js
 const view = await attachVim(document.querySelector("#container"), {
-  ziranma: true,         // 自然码双拼，默认全拼
-  layout: "qwerty",      // dvorak、dvorak4tzx 或自定义布局表
+  shuangpin: "xiaohe",   // 小鹤双拼，默认全拼
+  layout: "qwerty",      // dvorak、dvorak-mod、colemak 或自定义布局表
   keyMode: "physical",   // 按键位置，也可用 "letter" 按字符
   punctStyle: "zh",      // "tw" 或 "en"
   lineNumbers: true,     // :set nu! 切换
@@ -50,6 +54,25 @@ view.textarea.addEventListener("input", () => {
 const learned = view.dumpUser();
 view.destroy();
 ```
+
+### 双拼和键盘布局
+
+`attachVim` 和 Node 的 `createEngine` 都接受 `shuangpin` 方案名。
+默认 `full` 为全拼，内置自然码 `ziranma`、小鹤 `xiaohe`、微软 `microsoft`、搜狗 `sogou`、
+智能 ABC `smartabc`、拼音加加 `jiajia`、紫光 `ziguang`、国标 `guobiao` 和首道 `shoudao`。
+微软、搜狗、紫光可用 `;` 输入 `ing`。直接传名称无需下载额外码表，旧选项 `ziranma: true` 仍可使用。
+传入已有的 `engine` 时，方案由该引擎决定。
+
+物理键模式默认使用 QWERTY。可传 `"dvorak"`、`"dvorak-mod"`（也叫 `"dvorak4tzx"`）、`"colemak"`，
+或传入 `szvim --export-layout qwerty` 导出的 JSON 对象。未定义的键沿用 QWERTY。
+每个物理键对应普通和 Shift 两个字符，修改会应用于 Vim 命令和输入。
+
+```js
+const layout = view.getLayoutTable();
+view.setOption({layout: {...layout, KeyQ: ["i", "I"], KeyI: ["q", "Q"]}});
+```
+
+### 视图和配置
 
 - `view.getSettings()` 读取两个开关，`view.setOption({expandTab: false})` 可随时更新。`ts` 和 `sw` 固定为 4，原 `indent` 选项已由 `expandTab` 取代。
 - `view.getSelectionRanges()` 返回左闭右开的 UTF-16 区间数组，块选时每行一个区间。原生 textarea 的连续选区在块选时折叠到光标位置。
@@ -83,11 +106,11 @@ const vim = await attachVim("#note", { assetsBase: "/static/ime/" });
 ## Node
 
 ```js
-const { createEngine, ziranma, imeEditor } = require("@cubao/naive-pinyin");
+const { createEngine, imeEditor } = require("@cubao/naive-pinyin");
 
 async function example() {
   const engine = await createEngine({
-    shuangpin: ziranma.shuangpin,
+    shuangpin: "ziranma",
     fuzzy: [["z", "zh"], ["in", "ing"]],
     max_candidates: 10,
   });

@@ -31,8 +31,11 @@ declare module "@cubao/naive-pinyin" {
     count: number;
   }
 
+  export type Shuangpin = "full" | "ziranma" | "xiaohe" | "microsoft" | "sogou" |
+    "smartabc" | "jiajia" | "ziguang" | "guobiao" | "shoudao";
+  export type KeyboardLayout = Record<string, [string, string]>;
   export interface EngineConfig {
-    shuangpin?: { map: Record<string, string> };
+    shuangpin?: Shuangpin | { map: Record<string, string> };
     fuzzy?: [string, string][];
     max_candidates?: number;
     segment_penalty?: number;
@@ -82,11 +85,13 @@ declare module "@cubao/naive-pinyin" {
     engine?: Engine;
     config?: EngineConfig;
     assetsBase?: string | URL;
+    shuangpin?: Shuangpin;
     ziranma?: boolean;
     lm?: boolean;
     status?: boolean;
     vim?: boolean;
-    layout?: string | Record<string, [string, string]>;
+    /** qwerty (default), dvorak, dvorak-mod, colemak or a custom layout. */
+    layout?: string | KeyboardLayout;
     keyMode?: "physical" | "letter";
     punctStyle?: "zh" | "tw" | "en";
     pagingKeys?: string | null;
@@ -107,7 +112,7 @@ declare module "@cubao/naive-pinyin" {
     // 程序注入按键（触屏虚拟键盘走这里）：与物理键盘同一管线
     sendKey(d: ImeKeyDesc): void;
     sendKeyUp(d: ImeKeyDesc): void;
-    getLayoutTable(): Record<string, [string, string]>;
+    getLayoutTable(): KeyboardLayout;
     getCaretPixel(markerCh?: string): { x: number; y: number; width: number; lineHeight: number };
     destroy(): void;
   }
@@ -156,7 +161,8 @@ declare module "@cubao/naive-pinyin" {
     createSession(getEngine: () => Engine): EditorSession;
     attach(textarea: HTMLTextAreaElement,
       opts: VimOptions & { getEngine: () => Engine; touchCaret?: boolean }): ImeEditorInstance;
-    LAYOUTS: Record<string, Record<string, [string, string]>>;
+    layoutTable(layout: string | KeyboardLayout): KeyboardLayout;
+    LAYOUTS: Record<string, KeyboardLayout>;
     DEFAULT_MAPPINGS: Record<string, string>;
   }
   export const imeEditor: ImeEditorApi;
@@ -173,7 +179,11 @@ declare module "@cubao/naive-pinyin" {
     attach(
       ime: ImeEditorInstance,
       textarea: HTMLTextAreaElement,
-      opts?: { coarse?: boolean }
+      opts?: {
+        coarse?: boolean;
+        getShuangpinFinals?: () => Record<string, string[]> | null | undefined;
+        getShuangpinInitials?: () => Record<string, string> | null | undefined;
+      }
     ): VirtualKeyboardInstance;
   }
   export const virtualKeyboard: VirtualKeyboardApi;

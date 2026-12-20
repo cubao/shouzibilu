@@ -34,11 +34,14 @@ int Number(std::string_view s, int fallback = 0) {
   return r.ec == std::errc{} && n >= 0 ? n : fallback;
 }
 
-std::string Key(int code, int mods = 0) {
+}  // namespace
+
+std::string Keyboard::Key(int code, int mods) const {
   if (mods & (2 | 8 | 16 | 32)) return {};  // Alt/Super/... are not text.
   if (mods & 4) {
     if (code == 'c' || code == '[') return "Escape";
-    if (code == 'v' && !(mods & 1)) return "Ctrl+V";
+    if (!(mods & 1) && (code == 'v' || (code >= 32 && code < 127 && layout_[code] == "v")))
+      return "Ctrl+V";
     return {};
   }
   switch (code) {
@@ -52,8 +55,11 @@ std::string Key(int code, int mods = 0) {
     case 13: return "Enter";
   }
   if (code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xf8ff)) return {};
+  if (code < 127) return layout_[code];
   return Encode(Text(1, static_cast<char32_t>(code)));
 }
+
+namespace {
 #ifdef __APPLE__
 ModifierSample Sample() {
   constexpr auto source = kCGEventSourceStateHIDSystemState;
@@ -71,7 +77,7 @@ ModifierSample Sample() {
 #endif
 }  // namespace
 
-Keyboard::Keyboard() {
+Keyboard::Keyboard(const KeyboardLayout& layout) : layout_(layout) {
 #ifdef __APPLE__
   auto term = std::getenv("TERM_PROGRAM");
   local_modifiers_ = term && std::string_view(term) == "Apple_Terminal" &&
@@ -131,12 +137,8 @@ Event Keyboard::Csi(const std::string& params, char final) {
     int text = Number(Take(parts, ':'));
     if (text)
       code = text;
-    else if (mods & 1) {
-      if (shifted)
-        code = shifted;
-      else if (code >= 'a' && code <= 'z')
-        code -= 'a' - 'A';
-    }
+    else if (mods & 1)
+      code = shifted ? shifted : layout_.Shifted(code);
     return {Key(code, mods), {}};
   }
   if (final == '~' && code == 200) {

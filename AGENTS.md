@@ -29,6 +29,13 @@ macOS 系统输入法（`macos/`）单独复用候选引擎。
 - **无 LM 时行为 = 旧版**：bigram 未加载或校验失败，引擎自动退回
   unigram DP。这是「用户不受影响」的兜底，别破坏。
 
+- **双拼和布局**　九套双拼键位取自水杉，见 `naive_pinyin/src/shuangpin.cc` 和
+  `NOTICE.md`。CLI 帮助和网页的方案与键面提示读同一份定义。`make ziranma`
+  更新 npm 旧接口和 macOS 使用的兼容码表。修改 `ime-editor.js` 中的键盘布局后，
+  用 `make layouts` 更新终端内嵌的 `data/keyboard-layouts.json`。
+- **Python 打包**　wheel 中 `shouzibilu/bin/szvim` 是独立程序。
+  `_editor.py` 通过内存映射读取其中的词典和模型。调整 `terminal/resources.S`
+  里的资源头时须同步检查安装后的 Python 编辑器。
 - **按键只在 C++ 分流**：Normal 和 Visual 不进输入法。Insert 与 Search
   共用预编辑逻辑，只有 Insert 学习。浏览器和 WASM 边界使用 UTF-16 下标，
   编辑器核心与 Python 使用 Unicode 码点，终端渲染使用显示列宽。

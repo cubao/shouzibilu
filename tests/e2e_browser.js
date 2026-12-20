@@ -106,8 +106,10 @@ const PORT = process.env.E2E_PORT || 8971;
     }, text);
   };
 
-  // 统一用 QWERTY 布局测（按键名 = 字母）
-  await page.selectOption("#layout", "qwerty");
+  check("首次打开默认 QWERTY", await page.inputValue("#layout") === "qwerty");
+  const profiles = await page.locator("#scheme option").evaluateAll(opts => opts.map(o => o.value));
+  check("全拼和九种双拼方案", profiles.length === 10 && profiles.includes("full") &&
+    profiles.includes("xiaohe") && profiles.includes("microsoft"), profiles.join(","));
   await page.click("#editor");
 
   // ---------- 0. 首访默认文字 / 控件 tooltip ----------
@@ -341,7 +343,73 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.press(".");        // 拼音缓冲内 . 翻下一页
   const page2 = await popupText();
   check("拼音内 . 翻页", page1 !== page2 && page2.includes("2/"), page2);
+  await page.keyboard.type("[,[");
+  check("[ 和 , 在首页停住", await popupText() === page1);
+  await page.keyboard.press("]");
+  check("] 和 . 切到同一页", await popupText() === page2);
+  await page.keyboard.type("]]]]]]]");
+  const lastPage = await popupText();
+  const total = page1.match(/1\/(\d+)页/)?.[1];
+  await page.keyboard.type(".]");
+  check("末页继续翻页保持选项", total && lastPage.includes(total + "/" + total + "页") &&
+    await popupText() === lastPage, lastPage);
+  check("预编辑光标左侧留白", await page.locator(".ime-caret").evaluate(el =>
+    parseFloat(getComputedStyle(el).marginLeft) > 0));
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  await setDoc("one longer last", 0);
+  await page.keyboard.type("ciwnihk ");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("w.w.");
+  check("ciw 中文上屏后用 . 改写不同长度的词", await value() === "你好 你好 你好", await value());
+  await page.keyboard.press("u");
+  check("每次 . 可单独撤销", await value() === "你好 你好 last");
+  await setDoc("a\n二\nz", 0);
+  for (const k of ["Shift+v", "j", "Shift+Period", "Shift+Period", "g", "v"])
+    await page.keyboard.press(k);
+  check("Vj>>gv 缩进后恢复行选区", await badge() === "VISUAL LINE" &&
+    await page.locator("#editor").evaluate(ed =>
+      ed.value.slice(ed.selectionStart, ed.selectionEnd) === "    a\n    二\n"), await value());
+  await page.keyboard.press("Shift+Comma");
+  check("gv 可继续反缩进", await value() === "a\n二\nz", await value());
+
+  await setDoc("", 0);
+  await page.selectOption("#scheme", "microsoft");
+  await page.keyboard.type("ibzj; ");
+  check("微软双拼支持 ; 作为 ing", await value() === "北京", await value());
+  const hintFor = ch => page.evaluate(key => {
+    const cap = [...document.querySelectorAll(".vkb-cap")].find(el => el.textContent === key);
+    return cap?.parentNode.querySelector(".vkb-fin")?.textContent;
+  }, ch);
+  check("微软双拼键面提示 ; 对应 ing", (await hintFor(";"))?.includes("ing"));
+  await page.selectOption("#scheme", "xiaohe");
+  await page.keyboard.type("nihcuijp ");
+  check("小鹤双拼与键面同步", await value() === "北京你好世界" &&
+    (await hintFor("c"))?.includes("ao"), await value());
+  await page.keyboard.press("Escape");
+  await page.selectOption("#scheme", "ziranma");
+
+  await setDoc("", 0);
+  await page.selectOption("#layout", "colemak");
+  await page.keyboard.press("l");
+  check("Colemak 物理 KeyL 为 i", await badge() === "中", await badge());
+  await page.keyboard.press("Escape");
+  const downloaded = page.waitForEvent("download");
+  await page.selectOption("#layout", "save");
+  const file = await downloaded;
+  const layout = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
+  check("网页导出与终端内置布局相同", await page.inputValue("#layout") === "colemak" &&
+    JSON.stringify(layout) === JSON.stringify(require("../data/keyboard-layouts.json").colemak));
+  const chooser = page.waitForEvent("filechooser");
+  await page.selectOption("#layout", "load");
+  await (await chooser).setFiles({name: "keys.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({KeyQ:["i", "I"], KeyI:["q", "Q"]}))});
+  await page.waitForFunction(() => document.querySelector("#layout").value === "custom");
+  await page.keyboard.type("qnqhk ");
+  check("导入部分布局后 Vim 和双拼都用新键位", await value() === "你好", await value());
+  await page.keyboard.press("Escape");
+  await page.selectOption("#layout", "qwerty");
 
   // ---------- 10. 逗号新语义：字面逗号 + 空白/换行/文首后紧跟字母才进动态词 ----------
   const dynCandCount = () => page.evaluate(() =>
@@ -1067,6 +1135,18 @@ const PORT = process.env.E2E_PORT || 8971;
           .every(name => assetRequests.includes(name)), assetRequests.join(","));
   await page.evaluate(() => window.attached.destroy());
   check("npm 容器清理", await page.locator("#mount textarea").count() === 0);
+
+  assetRequests.length = 0;
+  await page.evaluate(async () => {
+    window.attached = await window.installVim("#mount", {
+      shuangpin: "xiaohe", layout: "dvorak-mod", assetsBase: "/static-assets/", lm: false,
+    });
+    window.attached.focus();
+  });
+  await page.keyboard.type("f;fvi ");
+  check("npm 命名双拼 + Dvorak (mod) 无需额外码表", await page.inputValue("#mount textarea") === "你好" &&
+    !assetRequests.includes("ziranma.json"), await page.inputValue("#mount textarea"));
+  await page.evaluate(() => window.attached.destroy());
 
   check("npm 回调初始化失败时清理 DOM", await page.evaluate(async () => {
     try {

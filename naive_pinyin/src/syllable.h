@@ -3,12 +3,14 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace naive_pinyin {
 
 // 是否合法的无声调拼音音节（含 biang/cei/lo/lve/nve 等口语音节）。
 bool IsSyllable(const std::string& s);
+const std::unordered_set<std::string>& SyllableSet();
 
 // 把音节拆成 (声母, 韵母)。零声母时 initial 为空。
 // 如 "zhuang" -> ("zh", "uang")，"an" -> ("", "an")。

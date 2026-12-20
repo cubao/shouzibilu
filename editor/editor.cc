@@ -26,6 +26,7 @@ void Editor::Configure(Options opts) {
   if (opts.vim != options_.vim) {
     if (mode_ == Mode::Search) pos_ = origin_;
     block_insert_.reset();
+    inserting_.reset();
     command_.clear();
     message_.clear();
     column_.reset();
@@ -41,6 +42,7 @@ void Editor::Configure(Options opts) {
 
 void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backwards) {
   CancelComposition();
+  inserting_.reset();
   block_insert_.reset();
   command_.clear();
   message_.clear();
@@ -49,6 +51,8 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
   op_ = waiting_ = 0;
   grouping_ = false;
   if (text && *text != text_) {
+    last_area_.reset();
+    last_change_.reset();
     Replace({0, text_.size()}, *text);
     grouping_ = false;
     highlight_ = false;
@@ -70,12 +74,18 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
 
 void Editor::Replace(Range r, View value) {
   if (r.start == r.end && value.empty()) return;
+  if (inserting_ && r.start < insert_start_) {
+    inserting_->erase_left += insert_start_ - r.start;
+    insert_start_ = r.start;
+  }
+  if (inserting_ && r.end > pos_) inserting_->erase_right += r.end - pos_;
   if (!grouping_) {
     if (undo_.size() >= 50) undo_.pop_front();
-    undo_.push_back({pos_, {}});
+    undo_.push_back({pos_, {}, last_area_});
     grouping_ = true;
   }
   undo_.back().edits.push_back({r.start, value.size(), text_.substr(r.start, r.end - r.start)});
+  AdjustArea(r.start, undo_.back().edits.back().removed, value);
   text_.replace(r.start, r.end - r.start, value);
   selection_end_ = 0;
   ++revision_;
@@ -84,8 +94,13 @@ void Editor::Replace(Range r, View value) {
 void Editor::UndoLast() {
   if (undo_.empty()) return;
   auto& u = undo_.back();
-  for (auto it = u.edits.rbegin(); it != u.edits.rend(); ++it)
+  // Restore exact endpoints only if no newer selection has replaced them.
+  bool same = u.area && last_area_ && u.area->id == last_area_->id;
+  for (auto it = u.edits.rbegin(); it != u.edits.rend(); ++it) {
+    if (!same) AdjustArea(it->start, View(text_).substr(it->start, it->inserted), it->removed);
     text_.replace(it->start, it->inserted, it->removed);
+  }
+  if (same) last_area_ = u.area;
   pos_ = Clamp(u.cursor);
   undo_.pop_back();
   ++revision_;
@@ -112,6 +127,7 @@ void Editor::Paste(View text) {
   CancelComposition();
   op_ = waiting_ = 0;
   if (mode_ != Mode::Insert) grouping_ = false;
+  if (IsVisual()) RememberArea();
   if (mode_ == Mode::VisualBlock) {
     PasteBlock(Rectangle(), text);
     return;
@@ -134,14 +150,17 @@ void Editor::Escape() {
     CancelComposition();
     return;
   }
+  if (IsVisual()) RememberArea();
   if (mode_ == Mode::Search) {
     pos_ = origin_;
     search_.clear();
     highlight_ = false;
   } else if (mode_ == Mode::Insert) {
     if (!options_.vim) return;
+    FinishRecording();
+    bool block_edge = block_insert_ && !block_insert_->change;
     FinishBlockInsert();
-    if (pos_ > Start(pos_)) --pos_;
+    if (!block_edge && pos_ > Start(pos_)) --pos_;
   } else if (mode_ == Mode::Normal) {
     highlight_ = false;
   }
@@ -185,7 +204,7 @@ void Editor::Key(const std::string& key, Engine& engine) {
     InputKey(key, engine);
   } else {
     grouping_ = false;
-    NormalKey(key);
+    NormalInput(key);
   }
   if (!vertical && mode_ != Mode::VisualBlock) column_.reset();
 }
@@ -318,6 +337,8 @@ void Editor::NormalKey(const std::string& key) {
       pos_ = r->end - 1;
     } else if (r && op)
       Operate(op, *r, false);
+    else if (op == 'c' && wait == 'i' && c == 'w')
+      StartInsert('i');  // ciw on an empty line, also reached by dot
     return;
   }
   if (wait == 'g') {

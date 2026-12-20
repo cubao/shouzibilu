@@ -23,6 +23,7 @@ class EngineImpl : public Engine {
     std::vector<int> boundaries;
     std::vector<int> path;
   };
+  bool CanTypeSemicolon(const std::string& raw, size_t caret) const;
   Preedit Split(const std::string& input) const;
   std::vector<MatchCandidate> Lookup(const std::string& input,
                                      bool opens_sentence = false) const;
@@ -44,6 +45,8 @@ class EngineImpl : public Engine {
   std::string DumpUser() const { return user_freq_.Dump(); }
 
  private:
+  bool HasSemicolonFinal(char initial) const;
+  bool ValidInput(const std::string& input) const;
   Config config_;
   Dict dict_;
   UserFreq user_freq_;

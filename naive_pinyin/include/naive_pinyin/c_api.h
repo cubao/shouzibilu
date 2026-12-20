@@ -7,6 +7,9 @@
 extern "C" {
 #endif
 
+// 内置双拼键位提示（名称、显示名、声母和韵母）。静态 JSON，无需释放。
+const char* np_shuangpin_schemes(void);
+
 // 从 JSON 配置创建引擎实例。失败返回 NULL。
 void* np_create(const char* config_json);
 

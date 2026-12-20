@@ -44,7 +44,10 @@ Text Preedit(const Composition& c) {
     if (i && i < c.raw.size() &&
         std::binary_search(c.split.path.begin(), c.split.path.end(), int(i)))
       s += ' ';
-    if (i == c.caret) s += '|';
+    if (i == c.caret) {
+      if (!s.empty() && s.back() != ' ') s += ' ';
+      s += '|';
+    }
     if (i < c.raw.size()) s += c.raw[i];
   }
   return s;
@@ -193,7 +196,11 @@ void Screen::Draw(const Editor& e, const Document& file, View message) {
   Text status = Decode(std::string(" ") + e.ModeName() + " ");
   if (e.mode() == Mode::Insert || e.mode() == Mode::Search) status += e.english() ? U"EN " : U"中 ";
   if (text != file.saved()) status += U"[+] ";
-  status += Decode(std::to_string(line + 1) + ":" + std::to_string(col + 1) + "  ");
+  auto row = std::to_string(line + 1), column = std::to_string(col + 1);
+  if (row.size() < 3) status.append(3 - row.size(), ' ');
+  status += Decode(row + ":" + column);
+  if (column.size() < 3) status.append(3 - column.size(), ' ');
+  status += U"  ";
   status += file.path().empty() ? U"[No Name]" : Decode(file.path());
   out += "\033[7m";
   Label(out, status, cols);

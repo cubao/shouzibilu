@@ -11,9 +11,7 @@ endif()
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS naive_pinyin/src/*.cc)
 add_library(szvim_core STATIC
   ${ENGINE_SOURCES}
-  editor/editor.cc editor/input.cc editor/motion.cc editor/command.cc editor/visual.cc
-  terminal/document.cc terminal/keyboard.cc terminal/native.cc
-  terminal/screen.cc terminal/terminal.cc terminal/resources.S)
+  editor/editor.cc editor/input.cc editor/motion.cc editor/command.cc editor/visual.cc editor/repeat.cc)
 set_target_properties(szvim_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(szvim_core PUBLIC naive_pinyin/include naive_pinyin/src
   third_party editor terminal)
@@ -21,12 +19,16 @@ target_include_directories(szvim_core PUBLIC naive_pinyin/include naive_pinyin/s
 set_property(SOURCE terminal/resources.S PROPERTY COMPILE_DEFINITIONS
   "SZ_DICT=\"${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt\""
   "SZ_BIGRAM=\"${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin\""
-  "SZ_ZIRANMA=\"${CMAKE_CURRENT_SOURCE_DIR}/wasm/ziranma.json\"")
+  "SZ_LAYOUTS=\"${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json\"")
 set_property(SOURCE terminal/resources.S PROPERTY OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin;${CMAKE_CURRENT_SOURCE_DIR}/wasm/ziranma.json")
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin;${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json")
 
+add_executable(szvim terminal/main.cc terminal/native.cc terminal/resources.S
+  terminal/document.cc terminal/keyboard.cc
+  terminal/layout.cc terminal/screen.cc terminal/terminal.cc)
+target_link_libraries(szvim PRIVATE szvim_core)
 if(APPLE)
-  target_link_libraries(szvim_core PUBLIC "-framework CoreGraphics")
+  target_link_libraries(szvim PRIVATE "-framework CoreGraphics")
 endif()
 
 if(SKBUILD)
@@ -37,9 +39,8 @@ if(SKBUILD)
   nanobind_add_module(_core python/bindings.cc)
   target_link_libraries(_core PRIVATE szvim_core)
   install(TARGETS _core LIBRARY DESTINATION shouzibilu)
+  install(TARGETS szvim RUNTIME DESTINATION shouzibilu/bin)
 else()
-  add_executable(szvim terminal/main.cc)
-  target_link_libraries(szvim PRIVATE szvim_core)
   install(TARGETS szvim RUNTIME DESTINATION bin)
   install(FILES LICENSE NOTICE.md DESTINATION share/doc/shouzibilu)
 endif()

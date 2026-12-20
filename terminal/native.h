@@ -4,6 +4,7 @@
 #include "editor.h"
 
 namespace szvim {
-std::unique_ptr<Engine> BundledEngine(const std::string& config, bool ziranma, bool lm);
-int Run(const std::vector<std::string>& args);
+class KeyboardLayout;
+std::unique_ptr<Engine> BundledEngine(naive_pinyin::Config config, bool lm);
+int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english);
 }  // namespace szvim
