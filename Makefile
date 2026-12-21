@@ -13,6 +13,10 @@ ifeq ($(shell uname -s),Darwin)
 # 尊重显式指定的 SDK，默认用 xcrun 选出的 macOS SDK。
 SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
 export SDKROOT
+# Keep the deployment target aligned with Info.plist so binaries built with a
+# newer SDK remain usable on the supported macOS versions.
+MACOSX_DEPLOYMENT_TARGET ?= 11.0
+export MACOSX_DEPLOYMENT_TARGET
 VIM_LIBS ?= -framework CoreGraphics
 endif
 
