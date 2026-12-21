@@ -42,7 +42,7 @@ cmake --build build/cmake --parallel
 - 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
 - 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
   [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
-  用于排除组合键。它不获取其他按键的内容。失焦时暂停，SSH、tmux 和 screen 中不走这条路径。
+  用于排除组合键。它不获取其他按键的内容。失焦或 SSH 会话中暂停，Terminal.app 内的 tmux 和 screen 会保留这条路径。
 - 如果终端或中间层只传字符，或单按没有反应，用 `F2`。
 
 | 命令或选项 | 作用 |
