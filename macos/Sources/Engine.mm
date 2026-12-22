@@ -22,6 +22,7 @@ static BOOL Fail(NSError** error, NSString* message) {
   void* _ctx;
   BOOL _dirty;
   BOOL _protectUserFile;
+  NSUInteger _queryGeneration;
   NSDictionary<NSString*, NSString*>* _mappings;
   NSBundle* _bundle;
 }
@@ -199,6 +200,7 @@ withIntermediateDirectories:YES
 
   if (_ctx) np_destroy(_ctx);
   _ctx = next.release();
+  ++_queryGeneration;
   _protectUserFile = protectUserFile;
   _dirty = NO;
   _keyboard = keyboard;
@@ -293,6 +295,7 @@ withIntermediateDirectories:YES
 - (void)learnWord:(NSString*)word key:(NSString*)key {
   if (!_ctx || word.length == 0 || key.length == 0) return;
   np_learn_word(_ctx, key.UTF8String, word.UTF8String);
+  ++_queryGeneration;
   _dirty = YES;
 }
 
@@ -377,6 +380,7 @@ withIntermediateDirectories:YES
   NSString* str = [[NSString alloc] initWithData:json
                                         encoding:NSUTF8StringEncoding];
   np_commit(_ctx, str.UTF8String);
+  ++_queryGeneration;
   _dirty = YES;
 }
 

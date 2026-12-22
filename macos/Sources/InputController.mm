@@ -68,7 +68,7 @@ static NSString* MapPunct(unichar ch) {
   // moves the syllable caret. Keep the hot path in memory for this session.
   NSCache<NSString*, NSArray<NSDictionary*>*>* _candidateCache;
   NSCache<NSString*, NSArray<NSNumber*>*>* _boundaryCache;
-  NSDictionary* _cacheConfiguration;
+  NSUInteger _cacheGeneration;
 }
 
 - (instancetype)initWithApp:(SZBAppDelegate*)app {
@@ -90,11 +90,10 @@ static NSString* MapPunct(unichar ch) {
 
 - (NSArray<NSDictionary*>*)cachedCandidatesForInput:(NSString*)input {
   if (input.length == 0) return @[];
-  NSDictionary* configuration = self.engine.configuration;
-  if (_cacheConfiguration != configuration) {
+  if (_cacheGeneration != self.engine.queryGeneration) {
     [_candidateCache removeAllObjects];
     [_boundaryCache removeAllObjects];
-    _cacheConfiguration = configuration;
+    _cacheGeneration = self.engine.queryGeneration;
   }
   NSArray<NSDictionary*>* cached = [_candidateCache objectForKey:input];
   if (cached) return cached;
@@ -105,11 +104,10 @@ static NSString* MapPunct(unichar ch) {
 
 - (NSArray<NSNumber*>*)cachedBoundariesForInput:(NSString*)input {
   if (input.length == 0) return @[];
-  NSDictionary* configuration = self.engine.configuration;
-  if (_cacheConfiguration != configuration) {
+  if (_cacheGeneration != self.engine.queryGeneration) {
     [_candidateCache removeAllObjects];
     [_boundaryCache removeAllObjects];
-    _cacheConfiguration = configuration;
+    _cacheGeneration = self.engine.queryGeneration;
   }
   NSArray<NSNumber*>* cached = [_boundaryCache objectForKey:input];
   if (cached) return cached;
@@ -541,9 +539,6 @@ static NSString* MapPunct(unichar ch) {
 
   [self sessionAccumText:text segments:cand[@"segments"]];
   [[self engine] commitSegments:cand[@"segments"]];
-  // The frequency overlay changed, so entries cached before this commit may
-  // have a different order on the next prefix query.
-  [_candidateCache removeAllObjects];
   [_buffer setString:rest];
   _caret = _buffer.length;  // 上屏后光标回末尾（同 web 版）
   [client insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];

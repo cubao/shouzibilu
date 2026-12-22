@@ -104,13 +104,26 @@ static NSString* CodePointLabel(NSString* text) {
 }
 
 - (NSString*)displayText:(NSString*)text {
-  // The system's CJK fallback handles the BMP. Only probe surrogate pairs,
-  // where an absent Extension B glyph otherwise becomes a tofu box.
-  NSString* label = CodePointLabel(text);
-  if (!label) return text;
   NSFont* font = self.textAttrs[NSFontAttributeName];
-  if (HasGlyphs(text, font)) return text;
-  return label;
+  NSMutableString* result = [NSMutableString stringWithCapacity:text.length];
+  for (NSUInteger i = 0; i < text.length;) {
+    NSUInteger length = 1;
+    unichar hi = [text characterAtIndex:i];
+    if (hi >= 0xD800 && hi <= 0xDBFF && i + 1 < text.length) {
+      unichar lo = [text characterAtIndex:i + 1];
+      if (lo >= 0xDC00 && lo <= 0xDFFF) length = 2;
+    }
+    NSString* scalar = [text substringWithRange:NSMakeRange(i, length)];
+    // The system's CJK fallback handles the BMP. Probe surrogate pairs,
+    // where an absent Extension B glyph otherwise becomes a tofu box.
+    NSString* label = length == 2 ? CodePointLabel(scalar) : nil;
+    if (label && !HasGlyphs(scalar, font))
+      [result appendString:label];
+    else
+      [result appendString:scalar];
+    i += length;
+  }
+  return result;
 }
 
 // 每列按本列最宽的候选对齐。长句只占一列，多列时仍须留在当前屏幕内。
