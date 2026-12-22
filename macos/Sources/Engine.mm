@@ -124,6 +124,11 @@ withIntermediateDirectories:YES
     if (settings[key] && ![settings[key] isKindOfClass:NSNumber.class])
       return Fail(error, [key stringByAppendingString:@" 应为布尔值。"]);
   }
+  id activationMode = settings[@"activation_mode"];
+  if (activationMode &&
+      (![activationMode isKindOfClass:NSString.class] ||
+       ![@[@"chinese", @"english", @"previous"] containsObject:activationMode]))
+    return Fail(error, @"activation_mode 应为 chinese、english 或 previous。");
   if (![self saveUserIfNeeded]) return Fail(error, @"无法保存用户词频，已保留现有设置。");
 
   NSMutableDictionary* cfg = [settings mutableCopy];

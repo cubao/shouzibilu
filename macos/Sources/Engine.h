@@ -12,7 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // 用户目录：~/Library/Application Support/Shouzibilu
 //   config.json       可选，核心配置（同 npm 包格式：
-//                     {"shuangpin":{"map":{...}}, "fuzzy":[["z","zh"]], ...}）
+//                     {"shuangpin":{"map":{...}}, "fuzzy":[["z","zh"]],
+//                      "activation_mode":"chinese", ...}）
 //   *.dict.txt        可选，追加词表（与 data/naive_pinyin.dict.txt 同格式）
 //   user_freq.json    自动维护的动态调频叠加层（np_dump_user 导出）
 //   mappings.json     可选，动态词映射表（同 web 版 cfg.mappings：

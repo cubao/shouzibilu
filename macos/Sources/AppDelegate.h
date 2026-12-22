@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL asciiMode;
 @property(nonatomic) BOOL settingsOnly;
 - (void)showSettings;
+- (void)inputSourceDidActivate;
+- (void)inputSourceWillDeactivate;
 
 // 用户目录：~/Library/Application Support/Shouzibilu
 + (NSURL*)supportDir;
