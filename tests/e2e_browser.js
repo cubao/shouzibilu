@@ -106,7 +106,10 @@ const PORT = process.env.E2E_PORT || 8971;
     }, text);
   };
 
-  check("首次打开默认 QWERTY", await page.inputValue("#layout") === "qwerty");
+  check("首次打开默认全拼、QWERTY 且关闭 vim",
+    await page.inputValue("#scheme") === "full" &&
+    await page.inputValue("#layout") === "qwerty" &&
+    !(await page.isChecked("#vim")));
   const profiles = await page.locator("#scheme option").evaluateAll(opts => opts.map(o => o.value));
   check("全拼和九种双拼方案", profiles.length === 10 && profiles.includes("full") &&
     profiles.includes("xiaohe") && profiles.includes("microsoft"), profiles.join(","));
@@ -151,7 +154,9 @@ const PORT = process.env.E2E_PORT || 8971;
   });
 
   // ---------- 1. vim 模式基础 ----------
-  check("启动默认 NORMAL", (await badge()) === "NORMAL");
+  check("启动默认普通编辑模式", (await badge()) === "中");
+  await page.check("#vim");
+  check("打开 vim 后进入 NORMAL", (await badge()) === "NORMAL");
   await page.keyboard.press("i");
   check("i 进入 INSERT(中)", (await badge()) === "中");
 
