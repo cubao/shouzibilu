@@ -24,7 +24,7 @@ set_property(SOURCE terminal/resources.S PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin;${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json")
 
 add_executable(szvim terminal/main.cc terminal/native.cc terminal/resources.S
-  terminal/document.cc terminal/keyboard.cc
+  terminal/directory.cc terminal/document.cc terminal/keyboard.cc
   terminal/layout.cc terminal/screen.cc terminal/terminal.cc)
 target_link_libraries(szvim PRIVATE szvim_core)
 if(APPLE)
