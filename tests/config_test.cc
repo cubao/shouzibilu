@@ -39,3 +39,13 @@ TEST(config, rejects_invalid_json) {
   }
   ASSERT(threw);
 }
+
+TEST(config, rejects_invalid_fuzzy_pair) {
+  bool threw = false;
+  try {
+    Config::FromJson(R"({"fuzzy":[["in", "ING"]]})");
+  } catch (const std::runtime_error&) {
+    threw = true;
+  }
+  ASSERT(threw);
+}

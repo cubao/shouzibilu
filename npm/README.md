@@ -79,6 +79,7 @@ view.setOption({layout: {...layout, KeyQ: ["i", "I"], KeyI: ["q", "Q"]}});
 - `view.getMode()` 返回 `{mode, english, composing}`。`view.sendKey({key: "i"})` 可注入按键。
 - 传 `config: {user_freq: learned}` 恢复学习记录。`config` 也支持 `fuzzy`、`user_words`、
   `max_candidates` 和 `shuangpin.map`。应用自行决定记录的存储位置。
+  `fuzzy` 是逐项生效的规则数组，例如 `fuzzy: [["in", "ing"], ["an", "ang"]]`。
 - `lm: false` 跳过 bigram。模型缺失或无效时回到 unigram 解码。
   `vim: false` 保留输入法并关闭模态编辑，`status: false` 隐藏状态行。
 - `mappings` 是动态词表，例如 `{",check": "✅"}`。在文首或空白后输入 `,check` 并按空格即可。

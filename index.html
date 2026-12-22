@@ -16,6 +16,12 @@
          flex-wrap: wrap; gap: 4px 10px; }
   .bar label { gap: 4px; white-space: nowrap; }
   .bar input[type="checkbox"] { margin: 0; }
+  .bar details.fuzzy-settings { margin: 0; font-size: 14px; color: #666; }
+  .fuzzy-settings summary { cursor: pointer; white-space: nowrap; }
+  .fuzzy-pairs { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 8px;
+                 max-width: 360px; border: 1px solid #ddd; border-radius: 4px;
+                 background: #fafafa; line-height: 1.8; }
+  .fuzzy-pairs label { gap: 4px; white-space: nowrap; }
   .controls { gap: 7px; }
   select, button { font-size: 14px; }
   .ime-wrap { flex: 1; min-height: 240px; border: 1px solid #ccc; border-radius: 6px;
@@ -117,12 +123,29 @@
     </select>
   </label>
   <div class="controls">
-    <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字，gv 重选&#10;. 重复上次修改（如 ciw 输入文字再按 Esc）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim" checked> vim</label>
+    <label title="精简 vim：NORMAL（移动/操作）/ INSERT（输入+输入法）/ VISUAL（选择）/ SEARCH（查找）&#10;Esc 回 NORMAL（Ctrl+[、Ctrl+C 同效），i 进插入&#10;操作: d c y > 配合移动/文本对象；dd cc yy >> << 整行&#10;移动: h j k l、0 ^ $、w b e（每汉字一词）、gg G、%、f F t T&#10;文本对象: iw aw、引号（含 “”‘’）、括号（含 （）【】《》「」）&#10;v 字符选择、V 整行、Ctrl+V 矩形，* 搜索选中文字，gv 重选&#10;. 重复上次修改（如 ciw 输入文字再按 Esc）&#10;查找: / ?（可打拼音搜中文），n N 重复；u 撤销；r 替换单字符&#10;J 合并下一行（补空格），gJ 合并（不补空格）"><input type="checkbox" id="vim"> vim</label>
     <label title=":set nu! 切换行号"><input type="checkbox" id="lineNumbers" checked> 行号</label>
     <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
   </div>
   <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 字符、行或块选择 / SEARCH 查找 / COMMAND 命令">…</span>
-  <label title="模糊音：z=zh、c=ch、s=sh、in=ing、en=eng 混同匹配"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
+  <label title="模糊音总开关。规则可在右侧逐项选择"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
+  <details id="fuzzyDetails" class="fuzzy-settings">
+    <summary title="逐项选择要启用的模糊音规则">逐项设置</summary>
+    <div class="fuzzy-pairs">
+      <label title="z 与 zh 混同"><input class="fuzzy-pair" type="checkbox" data-from="z" data-to="zh" checked> z/zh</label>
+      <label title="c 与 ch 混同"><input class="fuzzy-pair" type="checkbox" data-from="c" data-to="ch" checked> c/ch</label>
+      <label title="s 与 sh 混同"><input class="fuzzy-pair" type="checkbox" data-from="s" data-to="sh" checked> s/sh</label>
+      <label title="n 与 l 混同"><input class="fuzzy-pair" type="checkbox" data-from="n" data-to="l"> n/l</label>
+      <label title="f 与 h 混同"><input class="fuzzy-pair" type="checkbox" data-from="f" data-to="h"> f/h</label>
+      <label title="r 与 l 混同"><input class="fuzzy-pair" type="checkbox" data-from="r" data-to="l"> r/l</label>
+      <label title="an 与 ang 混同"><input class="fuzzy-pair" type="checkbox" data-from="an" data-to="ang"> an/ang</label>
+      <label title="en 与 eng 混同"><input class="fuzzy-pair" type="checkbox" data-from="en" data-to="eng" checked> en/eng</label>
+      <label title="in 与 ing 混同"><input class="fuzzy-pair" type="checkbox" data-from="in" data-to="ing" checked> in/ing</label>
+      <label title="ian 与 iang 混同"><input class="fuzzy-pair" type="checkbox" data-from="ian" data-to="iang"> ian/iang</label>
+      <label title="uan 与 uang 混同"><input class="fuzzy-pair" type="checkbox" data-from="uan" data-to="uang"> uan/uang</label>
+      <label title="i 与 ü 混同"><input class="fuzzy-pair" type="checkbox" data-from="i" data-to="v"> i/ü</label>
+    </div>
+  </details>
   <label>符号
     <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
       <option value="zh">中文符号</option>
@@ -174,6 +197,7 @@ const numberBox = document.getElementById("lineNumbers");
 const expandBox = document.getElementById("expandTab");
 const punctSel = document.getElementById("punct");
 const fuzzyBox = document.getElementById("fuzzy");
+const fuzzyPairs = [...document.querySelectorAll(".fuzzy-pair")];
 const pagingSel = document.getElementById("paging");
 const vkbSel = document.getElementById("vkb");
 // 触屏环境（决定是否用 readonly 屏蔽系统键盘 + 自绘细光标）
@@ -193,7 +217,7 @@ buildInfoEl.textContent = BUILD_INFO || "开发版";
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
 const BOOT_CONTROLS = [
   editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, numberBox, expandBox, punctSel,
-  fuzzyBox, pagingSel, vkbSel,
+  fuzzyBox, ...fuzzyPairs, pagingSel, vkbSel,
   ...document.querySelectorAll(".bar button"),
   ...document.querySelectorAll("#mappings + div button"),
 ];
@@ -211,17 +235,39 @@ function hideBoot() {
 // 数据文件原始字节数（构建时由 tools/stamp_build.py 刷新）：gzip 传输下
 // Content-Length 是压缩字节数，而 resp.body 读到的是解压后字节，两者不可比。
 const DATA_SIZES = { "data/naive_pinyin.bigram.bin": 6694312, "data/naive_pinyin.dict.txt": 26264708 };
+// Cache API 让词典和语言模型在同一浏览器的后续打开中直接复用。
+// BUILD_INFO 变化时自动换缓存名，避免发布新数据后沿用旧文件。
+const DATA_CACHE_NAME = "shouzibilu-data-v1-" +
+  (BUILD_INFO || "dev").replace(/[^a-z0-9._-]+/gi, "-");
+let dataCachePromise;
+async function openDataCache() {
+  if (dataCachePromise) return dataCachePromise;
+  if (!("caches" in globalThis)) return null;
+  dataCachePromise = caches.open(DATA_CACHE_NAME).catch(() => null);
+  return dataCachePromise;
+}
 
 // 带进度的 fetch。GitHub Pages 对文本资源带 Content-Encoding: gzip 下发，
 // 此时 Content-Length 是压缩字节数，分母改用构建时戳进去的原始大小；
-// 未压缩时 Content-Length 即原始大小，直接用。
+// 未压缩时 Content-Length 即原始大小，直接用。Cache API 不可用时退回普通 fetch。
 async function fetchWithProgress(url, label) {
-  const resp = await fetch(url);
+  const cache = await openDataCache();
+  let resp = cache && await cache.match(url);
+  let cacheCopy = null;
+  if (!resp) {
+    resp = await fetch(url);
+    if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
+    try { cacheCopy = cache && resp.clone(); } catch {}
+  }
   if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
   const enc = (resp.headers.get("Content-Encoding") || "").trim().toLowerCase();
   const total = enc && enc !== "identity" ? (DATA_SIZES[url] || 0)
     : +resp.headers.get("Content-Length") || 0;
-  if (!resp.body || !total) return await resp.arrayBuffer();
+  if (!resp.body || !total) {
+    const out = await resp.arrayBuffer();
+    if (cacheCopy) await cache.put(url, cacheCopy).catch(() => {});
+    return out;
+  }
   const reader = resp.body.getReader();
   const chunks = [];
   let got = 0;
@@ -235,6 +281,7 @@ async function fetchWithProgress(url, label) {
   const out = new Uint8Array(got);
   let off = 0;
   for (const c of chunks) { out.set(c, off); off += c.length; }
+  if (cacheCopy) await cache.put(url, cacheCopy).catch(() => {});
   return out.buffer;
 }
 
@@ -256,7 +303,7 @@ AI 时代，留一个独立的中文输入环境，手写一点文字。
 
 —— 中文输入 ——
 
-按 i 进入插入模式，直接打拼音（默认双拼·自然码，可在上方切换方案或全拼）。
+按 i 进入插入模式，直接打拼音（默认全拼，可在上方切换为双拼方案）。
 空格/数字选字，逗号或 [ 上一页，句点或 ] 下一页。首页和末页不循环。
 Backspace 逐字母删，Esc 清空，回车把字母原样上屏。
 
@@ -331,9 +378,23 @@ function saveSettings() {
   localStorage.setItem(LS_SETTINGS, JSON.stringify({
     scheme: schemeSel.value, layout: layoutSel.value, customLayout, keyMode: keyModeSel.value,
     vim: vimBox.checked, punct: punctSel.value, fuzzy: fuzzyBox.checked,
+    fuzzyPairs: fuzzyPairs.filter(el => el.checked).map(el => [el.dataset.from, el.dataset.to]),
     paging: pagingSel.value, vkb: vkbSel.value,
     lineNumbers: numberBox.checked, expandTab: expandBox.checked,
   }));
+}
+function setFuzzyPairs(pairs) {
+  const keys = new Set((Array.isArray(pairs) ? pairs : []).map(pair =>
+    Array.isArray(pair) && pair.length >= 2 ? `${pair[0]}/${pair[1]}` : ""));
+  for (const el of fuzzyPairs) {
+    const key = `${el.dataset.from}/${el.dataset.to}`;
+    const reverse = `${el.dataset.to}/${el.dataset.from}`;
+    el.checked = keys.has(key) || keys.has(reverse);
+  }
+}
+function selectedFuzzyPairs() {
+  if (!fuzzyBox.checked) return [];
+  return fuzzyPairs.filter(el => el.checked).map(el => [el.dataset.from, el.dataset.to]);
 }
 function loadMappings() {
   try {
@@ -384,6 +445,8 @@ async function boot() {
   for (const profile of profiles) schemes.set(profile.name, profile);
   schemeSel.replaceChildren(...profiles.map(p => new Option("双拼 · " + p.label, p.name)),
     new Option("全拼", "full"));
+  // 网页首次打开采用全拼、QWERTY 和普通编辑模式。已有设置在下面恢复。
+  schemeSel.value = "full";
   // bigram 语言模型异步加载：就绪后注入当前引擎；失败（如 404）静默
   // 退回 unigram 解码，页面行为与从前一致。
   fetchWithProgress("data/naive_pinyin.bigram.bin", "下载语言模型")
@@ -409,13 +472,24 @@ async function boot() {
   if (s.lineNumbers != null) numberBox.checked = s.lineNumbers;
   if (s.expandTab != null) expandBox.checked = s.expandTab;
   if (s.punct) punctSel.value = s.punct;
-  if (s.fuzzy != null) fuzzyBox.checked = s.fuzzy;
+  if (Array.isArray(s.fuzzyPairs)) {
+    setFuzzyPairs(s.fuzzyPairs);
+    if (s.fuzzy == null) fuzzyBox.checked = s.fuzzyPairs.length > 0;
+  } else if (Array.isArray(s.fuzzy)) {
+    // 兼容曾经尝试过的数组格式
+    setFuzzyPairs(s.fuzzy);
+    fuzzyBox.checked = s.fuzzy.length > 0;
+  } else if (s.fuzzy != null) {
+    // 兼容旧版只有总开关的设置，保留原来的五条默认规则
+    fuzzyBox.checked = !!s.fuzzy;
+  }
   if (s.paging) pagingSel.value = s.paging === "[]" ? ",." : s.paging;
   if (s.vkb) vkbSel.value = s.vkb;
 
   setBoot("构建词典索引…", 0.97);
   await new Promise(r => setTimeout(r, 30));  // 让进度条先画出来
   rebuildEngine();
+  saveSettings();
   hideBoot();
   // 恢复上次内容与映射草稿（首次打开显示介绍文字）
   const saved = localStorage.getItem(LS_CONTENT);
@@ -459,7 +533,8 @@ function rebuildEngine(discardLearning = false) {
   if (discardLearning) { clearTimeout(saveTimer); saveTimer = null; }
   else flushLearning();
   const config = { max_candidates: 50, shuangpin: schemeSel.value };
-  if (fuzzyBox.checked) config.fuzzy = [["z","zh"],["c","ch"],["s","sh"],["in","ing"],["en","eng"]];
+  const fuzzy = selectedFuzzyPairs();
+  if (fuzzy.length) config.fuzzy = fuzzy;
   config.user_freq = learningData();
   const t0 = performance.now();
   const ctx = ImeEditor.createContext(Module, config, dictData);
@@ -543,6 +618,8 @@ schemeSel.onchange = () => {
   saveSettings(); editor.focus();
 };
 fuzzyBox.onchange = () => { rebuildEngine(); saveSettings(); editor.focus(); };
+for (const checkbox of fuzzyPairs)
+  checkbox.onchange = () => { rebuildEngine(); saveSettings(); editor.focus(); };
 const layoutFile = document.getElementById("layoutFile");
 function applyLayout() {
   ime.setOption({layout: activeLayout()});
