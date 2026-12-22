@@ -15,6 +15,8 @@ class EngineImpl : public Engine {
   explicit EngineImpl(Config config);
 
   bool LoadDict(const char* data, size_t size) override;
+  bool LoadDictFile(const std::string& path,
+                   const std::string& cache_path = {}) override;
   std::string Query(const std::string& input) const override;
   std::string Segment(const std::string& input) const override;
 

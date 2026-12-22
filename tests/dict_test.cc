@@ -1,6 +1,10 @@
 #include "../naive_pinyin/src/dict.h"
+#include "../naive_pinyin/src/dict_file.h"
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 #include "test_framework.h"
 
@@ -69,4 +73,44 @@ TEST(dict, empty_load_fails) {
   Dict dict;
   ASSERT(!dict.Load("", 0));
   ASSERT(!dict.Load(nullptr, 0));
+}
+
+TEST(dict, binary_roundtrip_preserves_scores_and_exclusions) {
+  const char* text = "de\t得:123.5!,的:900\nni hao\t你好:758\n";
+  Dict original;
+  ASSERT(original.Load(text, std::strlen(text)));
+  std::string binary = original.SerializeBinary(42);
+  Dict restored;
+  ASSERT(restored.LoadBinary(binary.data(), binary.size()));
+  ASSERT_EQ(restored.num_entries(), original.num_entries());
+  const Dict::Node* de = Walk(restored.root(), "de");
+  ASSERT(de != nullptr);
+  ASSERT_EQ(de->entries[0].word, "的");
+  ASSERT_EQ(de->entries[1].word, "得");
+  ASSERT_EQ(de->entries[1].score, 124);
+  ASSERT(de->entries[1].sentence_excluded);
+}
+
+TEST(dict, file_loader_builds_and_reuses_cache) {
+  namespace fs = std::filesystem;
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  fs::path source = fs::temp_directory_path() /
+                    ("shouzibilu-dict-" + std::to_string(stamp) + ".dict.txt");
+  fs::path cache = source;
+  cache += ".npdict";
+  {
+    std::ofstream out(source);
+    out << "de\t得:900\n";
+  }
+  Dict first;
+  std::string error;
+  ASSERT(naive_pinyin::LoadDictFile(&first, source.string(), cache.string(), &error));
+  ASSERT(fs::exists(cache));
+  Dict second;
+  ASSERT(naive_pinyin::LoadDictFile(&second, source.string(), cache.string(), &error));
+  ASSERT_EQ(second.num_entries(), 1u);
+  ASSERT_EQ(Walk(second.root(), "de")->entries[0].word, "得");
+  std::error_code ignored;
+  fs::remove(source, ignored);
+  fs::remove(cache, ignored);
 }

@@ -126,8 +126,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode;
-  NSButton *_english, *_lm, *_comma, *_export, *_apply;
+  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode, *_dictionary;
+  NSButton *_english, *_lm, *_comma, *_export, *_apply, *_dictImport;
   NSTextField *_limit, *_message, *_query, *_layoutInfo, *_fuzzyExtra;
   NSArray<NSButton*>* _fuzzyChecks;
   NSTextView* _result;
@@ -261,6 +261,9 @@ NSTextView* Output(NSView* parent, NSRect frame) {
       @"注册前请将应用放入 ~/Library/Input Methods。若系统拒绝选中，请在系统设置的「键盘 → 输入法」中添加并切换。",
       NSMakeRect(112, 237, 416, 55), YES);
   Button(page, @"打开配置目录", self, @selector(openSupport:), NSMakeRect(104, 290, 135, 32));
+  _dictionary = Choice(page, @"码表", 335, 262);
+  _dictImport = Button(page, @"导入…", self, @selector(importDictionary:),
+                       NSMakeRect(410, 334, 79, 32));
 }
 
 - (void)helpPage:(NSView*)page {
@@ -323,6 +326,14 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _english.state = Flag(config[@"english"]);
   _comma.state = Flag(config[@"dynamic_comma"]);
   _lm.state = [SZBLEngine usesLanguageModel:config];
+  [_dictionary removeAllItems];
+  for (NSString* profile in [_engine dictionaryProfiles]) {
+    NSString* title = [profile isEqualToString:@"default"] ? @"默认（内置）" : profile;
+    Item(_dictionary, title, profile);
+  }
+  Select(_dictionary, [config[@"dictionary"] isKindOfClass:NSString.class]
+                           ? config[@"dictionary"]
+                           : @"default");
 
   NSMutableArray* remaining = [NSMutableArray array];
   NSArray* fuzzy = [config[@"fuzzy"] isKindOfClass:NSArray.class]
@@ -458,6 +469,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     }
   }
   config[@"dynamic_comma"] = @(_comma.state == NSControlStateValueOn);
+  id selectedDictionary = _dictionary.selectedItem.representedObject;
+  config[@"dictionary"] = selectedDictionary ? selectedDictionary : @"default";
   NSError* error = nil;
   if (![_engine applyConfiguration:config replacing:_original error:&error]) {
     [self message:error.localizedDescription error:YES];
@@ -480,6 +493,29 @@ NSTextView* Output(NSView* parent, NSRect frame) {
 
 - (void)openSupport:(id)sender {
   [NSWorkspace.sharedWorkspace selectFile:nil inFileViewerRootedAtPath:_engine.supportDir.path];
+}
+
+- (void)importDictionary:(id)sender {
+  NSOpenPanel* panel = NSOpenPanel.openPanel;
+  panel.allowsMultipleSelection = NO;
+  panel.canChooseDirectories = NO;
+  [panel beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+    if (response != NSModalResponseOK) return;
+    NSError* error = nil;
+    NSString* profile = [_engine importDictionaryAtURL:panel.URL error:&error];
+    if (!profile) {
+      NSString* message = error.localizedDescription;
+      [self message:message ? message : @"导入码表失败。" error:YES];
+      return;
+    }
+    [_dictionary removeAllItems];
+    for (NSString* name in [_engine dictionaryProfiles])
+      Item(_dictionary, [name isEqualToString:@"default"] ? @"默认（内置）" : name, name);
+    Select(_dictionary, profile);
+    [self message:[NSString stringWithFormat:@"已导入码表 %@，点击“应用设置”后启用。", profile]
+            error:NO];
+  }];
 }
 
 - (void)manage:(NSButton*)sender {

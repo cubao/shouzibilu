@@ -8,10 +8,15 @@ extern const char sz_bigram[], sz_bigram_end[];
 }
 
 namespace szvim {
-std::unique_ptr<Engine> BundledEngine(naive_pinyin::Config cfg, bool lm) {
+std::unique_ptr<Engine> BundledEngine(naive_pinyin::Config cfg, bool lm,
+                                     const std::string& dictionary_path) {
   auto engine = std::make_unique<Engine>(std::move(cfg));
-  if (!engine->LoadDict(sz_dictionary, sz_dictionary_end - sz_dictionary))
-    throw std::runtime_error("invalid embedded dictionary");
+  if (dictionary_path.empty()) {
+    if (!engine->LoadDict(sz_dictionary, sz_dictionary_end - sz_dictionary))
+      throw std::runtime_error("invalid embedded dictionary");
+  } else if (!engine->LoadDictFile(dictionary_path, dictionary_path + ".npdict")) {
+    throw std::runtime_error("cannot load dictionary: " + dictionary_path);
+  }
   if (lm) engine->LoadLm(sz_bigram, sz_bigram_end - sz_bigram);
   return engine;
 }

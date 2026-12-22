@@ -676,6 +676,25 @@ static NSString* MapPunct(unichar ch) {
                                   keyEquivalent:@""];
   settings.target = self;
 
+  NSMenuItem* dictionaries = [[NSMenuItem alloc] initWithTitle:@"码表"
+                                                         action:nil
+                                                  keyEquivalent:@""];
+  NSMenu* dictionaryMenu = [[NSMenu alloc] initWithTitle:@"码表"];
+  NSString* selectedProfile = [delegate.engine dictionaryProfile];
+  for (NSString* profile in [delegate.engine dictionaryProfiles]) {
+    NSString* title = [profile isEqualToString:@"default"] ? @"默认（内置）" : profile;
+    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
+                                                  action:@selector(selectDictionaryAction:)
+                                           keyEquivalent:@""];
+    item.target = self;
+    item.representedObject = profile;
+    item.state = [profile isEqualToString:selectedProfile] ? NSControlStateValueOn
+                                                            : NSControlStateValueOff;
+    [dictionaryMenu addItem:item];
+  }
+  dictionaries.submenu = dictionaryMenu;
+  [menu addItem:dictionaries];
+
   NSMenuItem* reload =
       [[NSMenuItem alloc] initWithTitle:@"重新加载词库与配置"
                                  action:@selector(reloadEngineAction:)
@@ -707,6 +726,13 @@ static NSString* MapPunct(unichar ch) {
 
 - (void)settingsAction:(id)sender {
   [(SZBAppDelegate*)NSApp.delegate showSettings];
+}
+
+- (void)selectDictionaryAction:(NSMenuItem*)sender {
+  NSError* error = nil;
+  if (![[self engine] selectDictionaryProfile:sender.representedObject error:&error]) {
+    [[NSAlert alertWithError:error] runModal];
+  }
 }
 
 - (void)reloadEngineAction:(id)sender {

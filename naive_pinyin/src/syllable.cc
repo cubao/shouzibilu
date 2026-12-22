@@ -1,7 +1,5 @@
 #include "syllable.h"
 
-#include <unordered_set>
-
 namespace naive_pinyin {
 
 // Full and double pinyin use this same syllable inventory.

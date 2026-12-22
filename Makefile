@@ -21,13 +21,16 @@ VIM_LIBS ?= -framework CoreGraphics
 endif
 
 CXX       ?= clang++
+CC        ?= cc
 CXXFLAGS  ?= -std=c++17 -O2 -Wall -Wextra -Wpedantic
 EMXX      ?= em++
 EMXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 
 NP_DIR       := naive_pinyin
 THIRD_PARTY  := third_party
-INCLUDES     := -I$(NP_DIR)/include -I$(THIRD_PARTY) -I$(NP_DIR)/src -Ieditor
+INCLUDES     := -I$(NP_DIR)/include -I$(THIRD_PARTY) -I$(THIRD_PARTY)/mio \
+	-I$(THIRD_PARTY)/unordered_dense -I$(THIRD_PARTY)/yyjson \
+	-I$(NP_DIR)/src -Ieditor
 
 BUILD        := build
 NATIVE_DIR   := $(BUILD)/native
@@ -40,6 +43,7 @@ TEST_SRCS := $(wildcard tests/*.cc)
 
 LIB_OBJS  := $(patsubst $(NP_DIR)/src/%.cc,$(NATIVE_DIR)/%.o,$(LIB_SRCS))
 TEST_OBJS := $(patsubst tests/%.cc,$(NATIVE_DIR)/test_%.o,$(TEST_SRCS))
+YYJSON_NATIVE_OBJ := $(NATIVE_DIR)/yyjson.o
 
 RUN_TESTS := $(NATIVE_DIR)/run_tests
 CLI       := $(NATIVE_DIR)/cli
@@ -76,8 +80,11 @@ $(NATIVE_DIR)/tty_%.o: terminal/%.cc | $(NATIVE_DIR)
 $(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bigram.bin data/keyboard-layouts.json | $(NATIVE_DIR)
 	$(CXX) -I. -c $< -o $@
 
-$(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS)
+$(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS) $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $^ $(VIM_LIBS) -o $@
+
+$(YYJSON_NATIVE_OBJ): third_party/yyjson/yyjson.c third_party/yyjson/yyjson.h | $(NATIVE_DIR)
+	$(CC) -std=c11 -O2 -I$(THIRD_PARTY)/yyjson -MMD -MP -c $< -o $@
 
 -include $(TTY_OBJS:.o=.d)
 
@@ -96,9 +103,9 @@ $(NATIVE_DIR)/editor_%.o: editor/%.cc | $(NATIVE_DIR)
 $(NATIVE_DIR)/test_%.o: tests/%.cc | $(NATIVE_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(EDITOR_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+-include $(LIB_OBJS:.o=.d) $(EDITOR_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(YYJSON_NATIVE_OBJ:.o=.d)
 
-$(RUN_TESTS): $(LIB_OBJS) $(EDITOR_OBJS) $(TEST_OBJS)
+$(RUN_TESTS): $(LIB_OBJS) $(EDITOR_OBJS) $(TEST_OBJS) $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 test: $(RUN_TESTS)
@@ -110,13 +117,13 @@ regression: $(CLI) $(DICT_OUT)
 
 cli: $(CLI)
 
-$(CLI): $(LIB_OBJS) tools/cli.cc
+$(CLI): $(LIB_OBJS) tools/cli.cc $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
 
 # ---- wasm ----
 # 需要 em++ 在 PATH 中：source ../emsdk/emsdk_env.sh
 WASM_ESM := $(WASM_DIR)/naive_pinyin.mjs
-WASM_OBJS := $(patsubst %.cc,$(BUILD)/em/%.o,$(LIB_SRCS) $(EDITOR_SRCS))
+WASM_OBJS := $(patsubst %.cc,$(BUILD)/em/%.o,$(LIB_SRCS) $(EDITOR_SRCS)) $(BUILD)/em/third_party/yyjson/yyjson.o
 WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_shuangpin_schemes","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
 	  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","lengthBytesUTF8","stringToUTF8","HEAPU8"]' \
 	  -s MODULARIZE=1 \
@@ -129,6 +136,10 @@ wasm: $(WASM_OUT) $(WASM_ESM)
 $(BUILD)/em/%.o: %.cc Makefile
 	@mkdir -p $(@D)
 	$(EMXX) $(EMXXFLAGS) $(INCLUDES) -fexceptions -MMD -MP -c $< -o $@
+
+$(BUILD)/em/third_party/yyjson/yyjson.o: third_party/yyjson/yyjson.c Makefile
+	@mkdir -p $(@D)
+	$(EMXX) -O2 $(INCLUDES) -x c -std=c11 -MMD -MP -c $< -o $@
 
 -include $(WASM_OBJS:.o=.d)
 
@@ -223,7 +234,7 @@ DMG         := $(MACOS_BUILD)/$(APP_NAME)-macos.dmg
 DMG_STAGE   := $(MACOS_BUILD)/dmg-stage
 MACOS_SRCS  := $(wildcard macos/Sources/*.mm)
 MACOS_OBJS  := $(patsubst macos/Sources/%.mm,$(MACOS_BUILD)/%.o,$(MACOS_SRCS))
-MACOS_CORE  := $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(NATIVE_DIR)/tty_layout.o $(MACOS_BUILD)/layouts.o $(LIB_OBJS)
+MACOS_CORE  := $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(NATIVE_DIR)/tty_layout.o $(MACOS_BUILD)/layouts.o $(LIB_OBJS) $(YYJSON_NATIVE_OBJ)
 MACOS_LIBS  := -framework Cocoa -framework InputMethodKit -framework Carbon -framework CoreText
 MACOS_FLAGS := $(CXXFLAGS) -fobjc-arc $(INCLUDES) -Imacos/Sources -Iterminal
 MACOS_BIN   := $(APP)/Contents/MacOS/$(APP_NAME)

@@ -1,11 +1,39 @@
 #include "engine.h"
 
-#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cstdlib>
+
+#include <yyjson.h>
 
 #include "matcher.h"
 #include "syllable.h"
+#include "dict_file.h"
 
 namespace naive_pinyin {
+
+namespace {
+
+std::string WriteJson(yyjson_mut_doc* doc) {
+  if (!doc) return "{}";
+  size_t length = 0;
+  char* data = yyjson_mut_write(doc, YYJSON_WRITE_NOFLAG, &length);
+  std::string result = data ? std::string(data, length) : "{}";
+  std::free(data);
+  yyjson_mut_doc_free(doc);
+  return result;
+}
+
+std::string ErrorJson(const std::string& input) {
+  yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+  yyjson_mut_val* root = yyjson_mut_obj(doc);
+  yyjson_mut_doc_set_root(doc, root);
+  yyjson_mut_obj_add_str(doc, root, "error",
+                         "invalid input: expected pinyin keys or syllable separator");
+  yyjson_mut_obj_add_strncpy(doc, root, "input", input.data(), input.size());
+  return WriteJson(doc);
+}
+
+}  // namespace
 
 std::unique_ptr<Engine> Engine::CreateFromJson(const std::string& config_json,
                                                std::string* error) {
@@ -40,6 +68,23 @@ bool EngineImpl::LoadDict(const char* data, size_t size) {
   return true;
 }
 
+bool EngineImpl::LoadDictFile(const std::string& path,
+                              const std::string& cache_path) {
+  if (!::naive_pinyin::LoadDictFile(&dict_, path, cache_path, nullptr)) return false;
+  // Keep file loading equivalent to LoadDict, including configured words and
+  // restored user-frequency entries.
+  for (const UserWord& w : config_.user_words) {
+    int score = static_cast<int>(w.freq);
+    score = std::clamp(score, 0, 1000);
+    dict_.AddEntry(w.pinyin, w.word, score);
+  }
+  for (const UserFreqEntry& e : config_.user_freq) {
+    if (!dict_.HasEntry(e.pinyin, e.word)) dict_.AddEntry(e.pinyin, e.word, 500);
+  }
+  user_freq_.Load(config_.user_freq);
+  return true;
+}
+
 bool EngineImpl::LoadLm(const char* data, size_t size) {
   return bigram_.Load(data, size);
 }
@@ -49,19 +94,20 @@ bool EngineImpl::LoadTrigram(const char* data, size_t size) {
 }
 
 void EngineImpl::Commit(const std::string& segments_json) {
-  nlohmann::json j;
-  try {
-    j = nlohmann::json::parse(segments_json);
-  } catch (const nlohmann::json::exception&) {
-    return;  // 静默忽略
+  yyjson_doc* doc = yyjson_read(segments_json.data(), segments_json.size(), 0);
+  if (!doc) return;  // 静默忽略
+  yyjson_val* root = yyjson_doc_get_root(doc);
+  if (yyjson_is_arr(root)) {
+    yyjson_arr_iter iter = yyjson_arr_iter_with(root);
+    yyjson_val* seg = nullptr;
+    while ((seg = yyjson_arr_iter_next(&iter))) {
+      yyjson_val* key = yyjson_obj_get(seg, "key");
+      yyjson_val* word = yyjson_obj_get(seg, "word");
+      if (yyjson_is_str(key) && yyjson_is_str(word))
+        user_freq_.Commit(yyjson_get_str(key), yyjson_get_str(word));
+    }
   }
-  if (!j.is_array()) return;
-  for (const auto& seg : j) {
-    if (!seg.contains("key") || !seg.at("key").is_string() ||
-        !seg.contains("word") || !seg.at("word").is_string()) continue;
-    user_freq_.Commit(seg.at("key").get<std::string>(),
-                      seg.at("word").get<std::string>());
-  }
+  yyjson_doc_free(doc);
 }
 
 void EngineImpl::LearnWord(const std::string& key, const std::string& word) {
@@ -116,37 +162,44 @@ bool EngineImpl::ValidInput(const std::string& input) const {
 
 std::string EngineImpl::Query(const std::string& input) const {
   if (!ValidInput(input)) {
-    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
-                          {"input", input}}.dump();
+    return ErrorJson(input);
   }
 
-  nlohmann::json out;
-  out["input"] = input;
-  out["candidates"] = nlohmann::json::array();
+  yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+  yyjson_mut_val* out = yyjson_mut_obj(doc);
+  yyjson_mut_doc_set_root(doc, out);
+  yyjson_mut_obj_add_strncpy(doc, out, "input", input.data(), input.size());
+  yyjson_mut_val* candidates = yyjson_mut_obj_add_arr(doc, out, "candidates");
   for (const MatchCandidate& c : Lookup(input)) {
-    nlohmann::json segs = nlohmann::json::array();
+    yyjson_mut_val* candidate = yyjson_mut_arr_add_obj(doc, candidates);
+    yyjson_mut_obj_add_strncpy(doc, candidate, "text", c.text.data(), c.text.size());
+    yyjson_mut_obj_add_int(doc, candidate, "consumed", c.consumed);
+    yyjson_mut_obj_add_real(doc, candidate, "score", c.score);
+    yyjson_mut_val* segs = yyjson_mut_obj_add_arr(doc, candidate, "segments");
     for (const auto& [key, word] : c.segments) {
-      segs.push_back({{"key", key}, {"word", word}});
+      yyjson_mut_val* segment = yyjson_mut_arr_add_obj(doc, segs);
+      yyjson_mut_obj_add_strncpy(doc, segment, "key", key.data(), key.size());
+      yyjson_mut_obj_add_strncpy(doc, segment, "word", word.data(), word.size());
     }
-    out["candidates"].push_back({
-        {"text", c.text},
-        {"consumed", c.consumed},
-        {"score", c.score},
-        {"segments", segs},
-    });
   }
-  return out.dump();
+  return WriteJson(doc);
 }
 
 std::string EngineImpl::Segment(const std::string& input) const {
   if (!ValidInput(input)) {
-    return nlohmann::json{{"error", "invalid input: expected pinyin keys or syllable separator"},
-                          {"input", input}}.dump();
+    return ErrorJson(input);
   }
 
   auto result = Split(input);
-  return nlohmann::json{{"input", input}, {"boundaries", result.boundaries},
-                        {"path", result.path}}.dump();
+  yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+  yyjson_mut_val* out = yyjson_mut_obj(doc);
+  yyjson_mut_doc_set_root(doc, out);
+  yyjson_mut_obj_add_strncpy(doc, out, "input", input.data(), input.size());
+  yyjson_mut_val* boundaries = yyjson_mut_obj_add_arr(doc, out, "boundaries");
+  for (int boundary : result.boundaries) yyjson_mut_arr_add_int(doc, boundaries, boundary);
+  yyjson_mut_val* path = yyjson_mut_obj_add_arr(doc, out, "path");
+  for (int index : result.path) yyjson_mut_arr_add_int(doc, path, index);
+  return WriteJson(doc);
 }
 
 EngineImpl::Preedit EngineImpl::Split(const std::string& input) const {

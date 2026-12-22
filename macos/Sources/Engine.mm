@@ -18,6 +18,15 @@ static BOOL Fail(NSError** error, NSString* message) {
   return NO;
 }
 
+static BOOL ValidDictionaryProfile(NSString* profile) {
+  if (![profile isKindOfClass:NSString.class] || profile.length == 0 ||
+      [profile isEqualToString:@"."] || [profile isEqualToString:@".."])
+    return NO;
+  return [profile rangeOfCharacterFromSet:
+                    [NSCharacterSet characterSetWithCharactersInString:@"/\\:"]]
+             .location == NSNotFound;
+}
+
 @implementation SZBLEngine {
   void* _ctx;
   BOOL _dirty;
@@ -65,6 +74,16 @@ withIntermediateDirectories:YES
 
 - (NSURL*)mappingsURL {
   return [_supportDir URLByAppendingPathComponent:@"mappings.json"];
+}
+
+- (NSURL*)dictionariesURL {
+  return [_supportDir URLByAppendingPathComponent:@"dictionaries"
+                                       isDirectory:YES];
+}
+
+- (NSURL*)dictionaryURLForProfile:(NSString*)profile {
+  return [[self dictionariesURL]
+      URLByAppendingPathComponent:[profile stringByAppendingPathExtension:@"dict.txt"]];
 }
 
 - (NSDictionary*)readConfiguration:(NSError**)error {
@@ -119,6 +138,11 @@ withIntermediateDirectories:YES
   if (!layout) layout = @"system";
   if (![layout isKindOfClass:NSString.class] || !layout.length)
     return Fail(error, @"keyboard_layout 应为布局名称或 JSON 文件路径。");
+  NSString* dictionaryProfile = settings[@"dictionary"];
+  if (!dictionaryProfile) dictionaryProfile = @"default";
+  if (![dictionaryProfile isKindOfClass:NSString.class] ||
+      !ValidDictionaryProfile(dictionaryProfile))
+    return Fail(error, @"dictionary 应为 default 或 dictionaries 目录中的码表名称。");
   SZBKeyboard* keyboard = [[SZBKeyboard alloc] initWithName:layout error:error];
   if (!keyboard) return NO;
   for (NSString* key in @[@"english", @"no_lm"]) {
@@ -168,17 +192,29 @@ withIntermediateDirectories:YES
     NSData* data = url ? [NSData dataWithContentsOfURL:url] : nil;
     return data.length && next->LoadDict((const char*)data.bytes, data.length);
   };
-  if (!loadDict([_bundle URLForResource:@"naive_pinyin.dict" withExtension:@"txt"]))
-    return Fail(error, @"无法载入内置词典。");
+  if ([dictionaryProfile isEqualToString:@"default"]) {
+    if (!loadDict([_bundle URLForResource:@"naive_pinyin.dict" withExtension:@"txt"]))
+      return Fail(error, @"无法载入内置词典。");
+  } else {
+    NSURL* source = [self dictionaryURLForProfile:dictionaryProfile];
+    NSURL* cache = [source URLByAppendingPathExtension:@"npdict"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:source.path] ||
+        !next->LoadDictFile(source.path.UTF8String, cache.path.UTF8String))
+      return Fail(error, [NSString stringWithFormat:@"无法载入码表：%@。", dictionaryProfile]);
+  }
 
-  NSArray* files = [[NSFileManager defaultManager]
-      contentsOfDirectoryAtURL:_supportDir
-    includingPropertiesForKeys:nil
-                       options:NSDirectoryEnumerationSkipsHiddenFiles
-                         error:nil];
-  for (NSURL* file in files) {
-    if ([file.lastPathComponent hasSuffix:@".dict.txt"] && !loadDict(file))
-      NSLog(@"Shouzibilu: failed to load user dict %@", file.path);
+  // Preserve the legacy append-only files for the bundled default. A selected
+  // complete profile intentionally replaces the base dictionary.
+  if ([dictionaryProfile isEqualToString:@"default"]) {
+    NSArray* files = [[NSFileManager defaultManager]
+        contentsOfDirectoryAtURL:_supportDir
+      includingPropertiesForKeys:nil
+                         options:NSDirectoryEnumerationSkipsHiddenFiles
+                          error:nil];
+    for (NSURL* file in files) {
+      if ([file.lastPathComponent hasSuffix:@".dict.txt"] && !loadDict(file))
+        NSLog(@"Shouzibilu: failed to load user dict %@", file.path);
+    }
   }
 
   // 优先使用用户的全量表。缺失、损坏或主动关闭时沿用 unigram。
@@ -207,6 +243,92 @@ withIntermediateDirectories:YES
   _configuration = [settings copy];
   [self loadMappings];
   return YES;
+}
+
+- (NSArray<NSString*>*)dictionaryProfiles {
+  NSMutableArray<NSString*>* profiles = [NSMutableArray arrayWithObject:@"default"];
+  NSArray* files = [[NSFileManager defaultManager]
+      contentsOfDirectoryAtURL:[self dictionariesURL]
+    includingPropertiesForKeys:nil
+                       options:NSDirectoryEnumerationSkipsHiddenFiles
+                        error:nil];
+  for (NSURL* file in files) {
+    NSString* name = file.lastPathComponent;
+    if (![name hasSuffix:@".dict.txt"]) continue;
+    NSString* profile = [name substringToIndex:name.length - @".dict.txt".length];
+    if (ValidDictionaryProfile(profile) && ![profiles containsObject:profile])
+      [profiles addObject:profile];
+  }
+  return [profiles sortedArrayUsingComparator:^NSComparisonResult(NSString* a, NSString* b) {
+    if ([a isEqualToString:@"default"]) return NSOrderedAscending;
+    if ([b isEqualToString:@"default"]) return NSOrderedDescending;
+    return [a localizedStandardCompare:b];
+  }];
+}
+
+- (NSString*)dictionaryProfile {
+  NSString* profile = _configuration[@"dictionary"];
+  return ValidDictionaryProfile(profile) ? profile : @"default";
+}
+
+- (BOOL)selectDictionaryProfile:(NSString*)profile error:(NSError**)error {
+  if (!ValidDictionaryProfile(profile))
+    return Fail(error, @"无效的码表名称。");
+  NSDictionary* original = [self readConfiguration:error];
+  if (!original) return NO;
+  NSMutableDictionary* next = [original mutableCopy];
+  next[@"dictionary"] = profile;
+  return [self applyConfiguration:next replacing:original error:error];
+}
+
+- (NSString*)importDictionaryAtURL:(NSURL*)url error:(NSError**)error {
+  if (!url.isFileURL) {
+    Fail(error, @"码表必须来自本地文件。");
+    return nil;
+  }
+  NSString* name = url.lastPathComponent;
+  if (![name hasSuffix:@".dict.txt"])
+    name = [name stringByAppendingPathExtension:@"dict.txt"];
+  NSString* profile = [name substringToIndex:name.length - @".dict.txt".length];
+  if (!ValidDictionaryProfile(profile)) {
+    Fail(error, @"码表文件名只能包含字母、数字、下划线、短横线或点。");
+    return nil;
+  }
+  NSError* copyError = nil;
+  NSFileManager* manager = [NSFileManager defaultManager];
+  [manager createDirectoryAtURL:[self dictionariesURL]
+     withIntermediateDirectories:YES
+                      attributes:nil
+                           error:&copyError];
+  NSURL* destination = [self dictionaryURLForProfile:profile];
+  NSURL* temporary = [[self dictionariesURL]
+      URLByAppendingPathComponent:[NSString stringWithFormat:@".%@.%@.tmp",
+                                   profile, [NSUUID UUID].UUIDString]];
+  if (!copyError && ![manager copyItemAtURL:url toURL:temporary error:&copyError]) {
+    // Leave an existing profile untouched when staging the new file fails.
+  } else if (!copyError && [manager fileExistsAtPath:destination.path]) {
+    NSURL* backup = [[self dictionariesURL]
+        URLByAppendingPathComponent:[NSString stringWithFormat:@".%@.%@.bak",
+                                     profile, [NSUUID UUID].UUIDString]];
+    if (![manager moveItemAtURL:destination toURL:backup error:&copyError]) {
+      [manager removeItemAtURL:temporary error:nil];
+    } else if (![manager moveItemAtURL:temporary toURL:destination error:&copyError]) {
+      [manager removeItemAtURL:destination error:nil];
+      [manager moveItemAtURL:backup toURL:destination error:nil];
+    } else {
+      [manager removeItemAtURL:backup error:nil];
+    }
+  } else if (!copyError && ![manager moveItemAtURL:temporary
+                                            toURL:destination
+                                             error:&copyError]) {
+    // The staged file is cleaned up below.
+  }
+  if (copyError) {
+    [manager removeItemAtURL:temporary error:nil];
+    if (error) *error = copyError;
+    return nil;
+  }
+  return profile;
 }
 
 - (BOOL)canTypeSemicolon:(NSString*)input caret:(NSUInteger)caret {

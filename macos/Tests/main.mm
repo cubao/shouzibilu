@@ -156,6 +156,31 @@ TEST(macos, input_menu_has_only_native_actions) {
     ASSERT(![item.title containsString:@"编辑"]);
 }
 
+TEST(macos, complete_dictionary_profile_replaces_builtin) {
+  NSURL* dir = [gSupportDir URLByAppendingPathComponent:@"dictionaries"
+                                            isDirectory:YES];
+  [[NSFileManager defaultManager] createDirectoryAtURL:dir
+                           withIntermediateDirectories:YES
+                                            attributes:nil
+                                                 error:nil];
+  NSURL* table = [dir URLByAppendingPathComponent:@"OnlyDe.dict.txt"];
+  ASSERT([[@"de\t得:900\n" dataUsingEncoding:NSUTF8StringEncoding]
+      writeToURL:table options:NSDataWritingAtomic error:nil]);
+  NSURL* config = [gSupportDir URLByAppendingPathComponent:@"config.json"];
+  NSData* configData = [NSJSONSerialization dataWithJSONObject:@{ @"dictionary" : @"OnlyDe" }
+                                                             options:0
+                                                               error:nil];
+  ASSERT([configData writeToURL:config options:NSDataWritingAtomic error:nil]);
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  ASSERT([[app.engine dictionaryProfiles] containsObject:@"OnlyDe"]);
+  NSArray* candidates = [app.engine candidatesForInput:@"de"];
+  ASSERT_EQ(candidates.count, 1u);
+  ASSERT([candidates[0][@"text"] isEqual:@"得"]);
+  [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
+  [[NSFileManager defaultManager] removeItemAtURL:dir error:nil];
+}
+
 TEST(macos, status_icon_tracks_language) {
   auto app = [[SZBTestApp alloc] init];
   app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];

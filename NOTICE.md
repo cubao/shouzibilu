@@ -40,3 +40,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Other bundled libraries
+
+The dictionary loader also bundles fast_float, mio, yyjson and
+ankerl::unordered_dense. Their source and license texts are kept under
+`third_party/fast_float`, `third_party/mio`, `third_party/yyjson` and
+`third_party/unordered_dense`. Each is distributed under its respective MIT
+license.

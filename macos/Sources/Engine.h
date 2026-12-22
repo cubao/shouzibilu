@@ -73,6 +73,13 @@ NS_ASSUME_NONNULL_BEGIN
                      error:(NSError**)error;
 - (BOOL)reload:(NSError**)error;
 
+// Complete dictionary profiles stored under supportDir/dictionaries. The
+// first profile is always "default" and means the bundled dictionary.
+- (NSArray<NSString*>*)dictionaryProfiles;
+- (NSString*)dictionaryProfile;
+- (BOOL)selectDictionaryProfile:(NSString*)profile error:(NSError**)error;
+- (nullable NSString*)importDictionaryAtURL:(NSURL*)url error:(NSError**)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

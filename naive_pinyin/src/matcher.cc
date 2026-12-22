@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <limits>
-#include <unordered_set>
+#include <ankerl/unordered_dense.h>
 
 #include "lattice.h"
 #include "ngram.h"
@@ -14,7 +14,7 @@ namespace {
 constexpr double kNegInf = -1e18;
 
 bool IsInitial(const std::string& s) {
-  static const std::unordered_set<std::string> kInitials = {
+  static const ankerl::unordered_dense::set<std::string> kInitials = {
       "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h",
       "j", "q", "x", "zh", "ch", "sh", "r", "z", "c", "s", "y", "w"};
   return kInitials.count(s) > 0;
@@ -158,7 +158,7 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
       //   3) 词典前缀行（首音节词）按有效分降序填充。
       const int m = lattice_result.front().consumed;
       std::vector<MatchCandidate> merged;
-      std::unordered_set<std::string> seen;
+      ankerl::unordered_dense::set<std::string> seen;
 
       struct Row {
         const WordEdge* edge;
@@ -302,7 +302,7 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
               return a.score > b.score;
             });
   std::vector<MatchCandidate> deduped;
-  std::unordered_set<std::string> seen;
+  ankerl::unordered_dense::set<std::string> seen;
   for (auto& c : result) {
     if (seen.insert(c.text).second) deduped.push_back(std::move(c));
     if (static_cast<int>(deduped.size()) >= max_candidates_) break;
