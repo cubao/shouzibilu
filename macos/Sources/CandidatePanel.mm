@@ -3,6 +3,8 @@
 // Distributed under the GPL-3.0; see LICENSE.
 #import "CandidatePanel.h"
 
+#import <CoreText/CoreText.h>
+
 #include <vector>
 
 static const CGFloat kRowHeight = 30;
@@ -12,6 +14,52 @@ static const CGFloat kColGap = 12;      // 列间距
 static const CGFloat kKeyHintWidth = 20;  // 列选择键提示宽度
 static const CGFloat kFontSize = 18;
 static const CGFloat kCornerRadius = 8;
+
+// AppKit's normal CJK fallback covers the BMP but macOS does not ship a font
+// with the complete CJK Extension B repertoire. Do not let those characters
+// turn into a misleading tofu box in the candidate panel. The selected word
+// remains the original string and is still committed unchanged.
+static BOOL HasGlyphs(NSString* text, NSFont* font) {
+  if (text.length == 0) return YES;
+  // Ask CoreText for the font it would actually fall back to. Checking the
+  // panel's base font directly would report every Chinese character missing
+  // because the system UI font delegates CJK glyphs to PingFang.
+  CTFontRef chosen = CTFontCreateForString((__bridge CTFontRef)font,
+                                           (__bridge CFStringRef)text,
+                                           CFRangeMake(0, text.length));
+  if (!chosen) return NO;
+  CFStringRef family = CTFontCopyFamilyName(chosen);
+  BOOL lastResort = family &&
+      (CFStringCompare(family, CFSTR(".LastResort"), 0) == kCFCompareEqualTo ||
+       CFStringCompare(family, CFSTR("LastResort"), 0) == kCFCompareEqualTo);
+  if (family) CFRelease(family);
+  if (lastResort) {
+    CFRelease(chosen);
+    return NO;
+  }
+  std::vector<UniChar> chars(text.length);
+  std::vector<CGGlyph> glyphs(text.length);
+  [text getCharacters:chars.data() range:NSMakeRange(0, text.length)];
+  BOOL result = CTFontGetGlyphsForCharacters(chosen, chars.data(), glyphs.data(),
+                                             text.length);
+  CFRelease(chosen);
+  return result;
+}
+
+static NSString* CodePointLabel(NSString* text) {
+  if (text.length == 1) {
+    return [NSString stringWithFormat:@"U+%04X", [text characterAtIndex:0]];
+  }
+  if (text.length == 2) {
+    unichar hi = [text characterAtIndex:0];
+    unichar lo = [text characterAtIndex:1];
+    if (hi >= 0xD800 && hi <= 0xDBFF && lo >= 0xDC00 && lo <= 0xDFFF) {
+      uint32_t cp = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
+      return [NSString stringWithFormat:@"U+%05X", cp];
+    }
+  }
+  return nil;
+}
 
 @interface SZBCandidateView : NSView
 @property(nonatomic) NSArray<NSArray<NSString*>*>* rows;
@@ -55,6 +103,16 @@ static const CGFloat kCornerRadius = 8;
   };
 }
 
+- (NSString*)displayText:(NSString*)text {
+  // The system's CJK fallback handles the BMP. Only probe surrogate pairs,
+  // where an absent Extension B glyph otherwise becomes a tofu box.
+  NSString* label = CodePointLabel(text);
+  if (!label) return text;
+  NSFont* font = self.textAttrs[NSFontAttributeName];
+  if (HasGlyphs(text, font)) return text;
+  return label;
+}
+
 // 每列按本列最宽的候选对齐。长句只占一列，多列时仍须留在当前屏幕内。
 - (NSSize)sizeForWidth:(CGFloat)width {
   _widths.clear();
@@ -62,7 +120,9 @@ static const CGFloat kCornerRadius = 8;
   for (NSArray<NSString*>* row in _rows) {
     if (row.count > _widths.size()) _widths.resize(row.count);
     for (NSUInteger i = 0; i < row.count; ++i)
-      _widths[i] = MAX(_widths[i], ceil([row[i] sizeWithAttributes:attrs].width) + kKeyHintWidth);
+      _widths[i] = MAX(_widths[i], ceil([[self displayText:row[i]]
+                                         sizeWithAttributes:attrs].width) +
+                                   kKeyHintWidth);
   }
   if (_widths.empty()) return NSZeroSize;
   CGFloat spacing = 2 * kPadH + (_widths.size() - 1) * kColGap;
@@ -116,7 +176,7 @@ static const CGFloat kCornerRadius = 8;
                                    : [self hintAttrs]];
       NSRect box = NSMakeRect(x + kKeyHintWidth, textY, MAX(0, _widths[c] - kKeyHintWidth),
                               kRowHeight);
-      [row[c] drawWithRect:box
+      [[self displayText:row[c]] drawWithRect:box
                    options:NSStringDrawingTruncatesLastVisibleLine | NSStringDrawingUsesLineFragmentOrigin
                 attributes:hl ? self.highlightTextAttrs : self.textAttrs];
       x += _widths[c] + kColGap;

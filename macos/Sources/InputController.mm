@@ -64,6 +64,11 @@ static NSString* MapPunct(unichar ch) {
   NSMutableArray<NSString*>* _sessionKeys;
   NSMutableString* _sessionText;
   NSInteger _sessionCommits;
+  // A composition revisits the same prefixes when the user backspaces or
+  // moves the syllable caret. Keep the hot path in memory for this session.
+  NSCache<NSString*, NSArray<NSDictionary*>*>* _candidateCache;
+  NSCache<NSString*, NSArray<NSNumber*>*>* _boundaryCache;
+  NSDictionary* _cacheConfiguration;
 }
 
 - (instancetype)initWithApp:(SZBAppDelegate*)app {
@@ -71,12 +76,46 @@ static NSString* MapPunct(unichar ch) {
     _app = app;
     _buffer = [NSMutableString string];
     _candidateData = @[];
+    _candidateCache = [[NSCache alloc] init];
+    _candidateCache.countLimit = 64;
+    _boundaryCache = [[NSCache alloc] init];
+    _boundaryCache.countLimit = 32;
   }
   return self;
 }
 
 - (SZBLEngine*)engine {
   return _app.engine;
+}
+
+- (NSArray<NSDictionary*>*)cachedCandidatesForInput:(NSString*)input {
+  if (input.length == 0) return @[];
+  NSDictionary* configuration = self.engine.configuration;
+  if (_cacheConfiguration != configuration) {
+    [_candidateCache removeAllObjects];
+    [_boundaryCache removeAllObjects];
+    _cacheConfiguration = configuration;
+  }
+  NSArray<NSDictionary*>* cached = [_candidateCache objectForKey:input];
+  if (cached) return cached;
+  NSArray<NSDictionary*>* result = [self.engine candidatesForInput:input];
+  [_candidateCache setObject:result forKey:input];
+  return result;
+}
+
+- (NSArray<NSNumber*>*)cachedBoundariesForInput:(NSString*)input {
+  if (input.length == 0) return @[];
+  NSDictionary* configuration = self.engine.configuration;
+  if (_cacheConfiguration != configuration) {
+    [_candidateCache removeAllObjects];
+    [_boundaryCache removeAllObjects];
+    _cacheConfiguration = configuration;
+  }
+  NSArray<NSNumber*>* cached = [_boundaryCache objectForKey:input];
+  if (cached) return cached;
+  NSArray<NSNumber*>* result = [self.engine segmentBoundariesForInput:input];
+  [_boundaryCache setObject:result forKey:input];
+  return result;
 }
 
 #pragma mark - 事件入口
@@ -287,10 +326,9 @@ static NSString* MapPunct(unichar ch) {
     _candidateData = [self dynamicCandidates];
   } else {
     _dynamicMode = NO;
-    _boundaries = [[self engine] segmentBoundariesForInput:_buffer];
+    _boundaries = [self cachedBoundariesForInput:_buffer];
     NSString* prefix = [_buffer substringToIndex:_caret];
-    _candidateData =
-        prefix.length ? [[self engine] candidatesForInput:prefix] : @[];
+    _candidateData = [self cachedCandidatesForInput:prefix];
   }
   _selectedRow = 0;
   _rowStart = 0;
@@ -301,8 +339,7 @@ static NSString* MapPunct(unichar ch) {
 - (void)caretChanged:(id<IMKTextInput, NSObject>)client {
   [self showMarkedText:client];
   NSString* prefix = [_buffer substringToIndex:_caret];
-  _candidateData =
-      prefix.length ? [[self engine] candidatesForInput:prefix] : @[];
+  _candidateData = [self cachedCandidatesForInput:prefix];
   _selectedRow = 0;
   _rowStart = 0;
   [self updateCandidatesDisplay:client];
@@ -436,6 +473,8 @@ static NSString* MapPunct(unichar ch) {
   _caret = 0;
   _boundaries = @[];
   _dynamicMode = NO;
+  [_candidateCache removeAllObjects];
+  [_boundaryCache removeAllObjects];
   [_panel hide];
 }
 
@@ -502,6 +541,9 @@ static NSString* MapPunct(unichar ch) {
 
   [self sessionAccumText:text segments:cand[@"segments"]];
   [[self engine] commitSegments:cand[@"segments"]];
+  // The frequency overlay changed, so entries cached before this commit may
+  // have a different order on the next prefix query.
+  [_candidateCache removeAllObjects];
   [_buffer setString:rest];
   _caret = _buffer.length;  // 上屏后光标回末尾（同 web 版）
   [client insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
