@@ -110,6 +110,10 @@ const PORT = process.env.E2E_PORT || 8971;
     await page.inputValue("#scheme") === "full" &&
     await page.inputValue("#layout") === "qwerty" &&
     !(await page.isChecked("#vim")));
+  const initialSettings = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("shouzibilu.settings") || "null"));
+  check("网页设置写入 localStorage", initialSettings?.scheme === "full" &&
+    initialSettings?.layout === "qwerty" && initialSettings?.vim === false);
   const profiles = await page.locator("#scheme option").evaluateAll(opts => opts.map(o => o.value));
   check("全拼和九种双拼方案", profiles.length === 10 && profiles.includes("full") &&
     profiles.includes("xiaohe") && profiles.includes("microsoft"), profiles.join(","));
