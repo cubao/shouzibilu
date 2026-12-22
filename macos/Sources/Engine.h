@@ -22,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 //                     置默认表拷贝一份，方便用户手动改。
 @property(nonatomic, readonly) NSURL* supportDir;
 @property(nonatomic, readonly) SZBKeyboard* keyboard;
+// Increments whenever the loaded configuration, dictionary, or user
+// frequency overlay changes. Input sessions use it to invalidate caches.
+@property(nonatomic, readonly) NSUInteger queryGeneration;
 // 仅含 config.json 的内容，不含 user_freq.json 的运行时叠加层。
 @property(nonatomic, readonly) NSDictionary* configuration;
 

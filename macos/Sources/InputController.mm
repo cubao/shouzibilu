@@ -64,6 +64,11 @@ static NSString* MapPunct(unichar ch) {
   NSMutableArray<NSString*>* _sessionKeys;
   NSMutableString* _sessionText;
   NSInteger _sessionCommits;
+  // A composition revisits the same prefixes when the user backspaces or
+  // moves the syllable caret. Keep the hot path in memory for this session.
+  NSCache<NSString*, NSArray<NSDictionary*>*>* _candidateCache;
+  NSCache<NSString*, NSArray<NSNumber*>*>* _boundaryCache;
+  NSUInteger _cacheGeneration;
 }
 
 - (instancetype)initWithApp:(SZBAppDelegate*)app {
@@ -71,12 +76,44 @@ static NSString* MapPunct(unichar ch) {
     _app = app;
     _buffer = [NSMutableString string];
     _candidateData = @[];
+    _candidateCache = [[NSCache alloc] init];
+    _candidateCache.countLimit = 64;
+    _boundaryCache = [[NSCache alloc] init];
+    _boundaryCache.countLimit = 32;
   }
   return self;
 }
 
 - (SZBLEngine*)engine {
   return _app.engine;
+}
+
+- (NSArray<NSDictionary*>*)cachedCandidatesForInput:(NSString*)input {
+  if (input.length == 0) return @[];
+  if (_cacheGeneration != self.engine.queryGeneration) {
+    [_candidateCache removeAllObjects];
+    [_boundaryCache removeAllObjects];
+    _cacheGeneration = self.engine.queryGeneration;
+  }
+  NSArray<NSDictionary*>* cached = [_candidateCache objectForKey:input];
+  if (cached) return cached;
+  NSArray<NSDictionary*>* result = [self.engine candidatesForInput:input];
+  [_candidateCache setObject:result forKey:input];
+  return result;
+}
+
+- (NSArray<NSNumber*>*)cachedBoundariesForInput:(NSString*)input {
+  if (input.length == 0) return @[];
+  if (_cacheGeneration != self.engine.queryGeneration) {
+    [_candidateCache removeAllObjects];
+    [_boundaryCache removeAllObjects];
+    _cacheGeneration = self.engine.queryGeneration;
+  }
+  NSArray<NSNumber*>* cached = [_boundaryCache objectForKey:input];
+  if (cached) return cached;
+  NSArray<NSNumber*>* result = [self.engine segmentBoundariesForInput:input];
+  [_boundaryCache setObject:result forKey:input];
+  return result;
 }
 
 #pragma mark - 事件入口
@@ -287,10 +324,9 @@ static NSString* MapPunct(unichar ch) {
     _candidateData = [self dynamicCandidates];
   } else {
     _dynamicMode = NO;
-    _boundaries = [[self engine] segmentBoundariesForInput:_buffer];
+    _boundaries = [self cachedBoundariesForInput:_buffer];
     NSString* prefix = [_buffer substringToIndex:_caret];
-    _candidateData =
-        prefix.length ? [[self engine] candidatesForInput:prefix] : @[];
+    _candidateData = [self cachedCandidatesForInput:prefix];
   }
   _selectedRow = 0;
   _rowStart = 0;
@@ -301,8 +337,7 @@ static NSString* MapPunct(unichar ch) {
 - (void)caretChanged:(id<IMKTextInput, NSObject>)client {
   [self showMarkedText:client];
   NSString* prefix = [_buffer substringToIndex:_caret];
-  _candidateData =
-      prefix.length ? [[self engine] candidatesForInput:prefix] : @[];
+  _candidateData = [self cachedCandidatesForInput:prefix];
   _selectedRow = 0;
   _rowStart = 0;
   [self updateCandidatesDisplay:client];
@@ -436,6 +471,8 @@ static NSString* MapPunct(unichar ch) {
   _caret = 0;
   _boundaries = @[];
   _dynamicMode = NO;
+  [_candidateCache removeAllObjects];
+  [_boundaryCache removeAllObjects];
   [_panel hide];
 }
 

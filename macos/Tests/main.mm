@@ -128,6 +128,23 @@ TEST(macos, fuzzy_rules_from_config_reach_input_engine) {
   [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
 }
 
+TEST(macos, native_engine_query_keeps_unicode_and_boundaries) {
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  NSArray<NSDictionary*>* candidates = [app.engine candidatesForInput:@"de"];
+  BOOL foundExtensionCharacter = NO;
+  for (NSDictionary* candidate in candidates) {
+    if ([candidate[@"text"] isEqualToString:@"𠮊"]) {
+      foundExtensionCharacter = YES;
+      break;
+    }
+  }
+  ASSERT(foundExtensionCharacter);
+  ASSERT(([[app.engine segmentBoundariesForInput:@"nihao"]
+      isEqualToArray:@[@0, @2, @4, @5]]));
+  ASSERT([[app.engine candidatesForInput:@"?"] count] == 0);
+}
+
 TEST(macos, input_menu_has_only_native_actions) {
   auto app = [[SZBTestApp alloc] init];
   app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];

@@ -22,6 +22,7 @@ static BOOL Fail(NSError** error, NSString* message) {
   void* _ctx;
   BOOL _dirty;
   BOOL _protectUserFile;
+  NSUInteger _queryGeneration;
   NSDictionary<NSString*, NSString*>* _mappings;
   NSBundle* _bundle;
 }
@@ -199,6 +200,7 @@ withIntermediateDirectories:YES
 
   if (_ctx) np_destroy(_ctx);
   _ctx = next.release();
+  ++_queryGeneration;
   _protectUserFile = protectUserFile;
   _dirty = NO;
   _keyboard = keyboard;
@@ -279,18 +281,21 @@ withIntermediateDirectories:YES
 
 - (NSArray<NSNumber*>*)segmentBoundariesForInput:(NSString*)input {
   if (!_ctx || input.length == 0) return @[];
-  const char* raw = np_segment(_ctx, input.UTF8String);
-  if (!raw) return @[];
-  NSData* data = [NSData dataWithBytes:raw length:strlen(raw)];
-  id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  if (![obj isKindOfClass:[NSDictionary class]] || obj[@"error"]) return @[];
-  id boundaries = obj[@"boundaries"];
-  return [boundaries isKindOfClass:[NSArray class]] ? boundaries : @[];
+  const char* utf8 = input.UTF8String;
+  if (!utf8) return @[];
+  auto* impl = static_cast<naive_pinyin::EngineImpl*>(_ctx);
+  if (!impl->ValidInput(utf8)) return @[];
+  naive_pinyin::EngineImpl::Preedit preedit = impl->Split(utf8);
+  NSMutableArray<NSNumber*>* boundaries =
+      [NSMutableArray arrayWithCapacity:preedit.boundaries.size()];
+  for (int boundary : preedit.boundaries) [boundaries addObject:@(boundary)];
+  return boundaries;
 }
 
 - (void)learnWord:(NSString*)word key:(NSString*)key {
   if (!_ctx || word.length == 0 || key.length == 0) return;
   np_learn_word(_ctx, key.UTF8String, word.UTF8String);
+  ++_queryGeneration;
   _dirty = YES;
 }
 
@@ -332,13 +337,35 @@ withIntermediateDirectories:YES
 
 - (NSArray<NSDictionary*>*)candidatesForInput:(NSString*)input {
   if (!_ctx || input.length == 0) return @[];
-  const char* raw = np_query(_ctx, input.UTF8String);
-  if (!raw) return @[];
-  NSData* data = [NSData dataWithBytes:raw length:strlen(raw)];
-  id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  if (![obj isKindOfClass:[NSDictionary class]] || obj[@"error"]) return @[];
-  id candidates = obj[@"candidates"];
-  return [candidates isKindOfClass:[NSArray class]] ? candidates : @[];
+  const char* utf8 = input.UTF8String;
+  if (!utf8) return @[];
+
+  // The input method is in the same process as the engine. Avoid going
+  // through np_query's JSON boundary for every keystroke. That boundary is
+  // still used by WASM, npm, and the command-line API.
+  auto* impl = static_cast<naive_pinyin::EngineImpl*>(_ctx);
+  if (!impl->ValidInput(utf8)) return @[];
+  std::vector<naive_pinyin::MatchCandidate> matches = impl->Lookup(utf8);
+  NSMutableArray<NSDictionary*>* result =
+      [NSMutableArray arrayWithCapacity:matches.size()];
+  for (const auto& candidate : matches) {
+    NSMutableArray<NSDictionary*>* segments =
+        [NSMutableArray arrayWithCapacity:candidate.segments.size()];
+    for (const auto& segment : candidate.segments) {
+      NSString* key = [NSString stringWithUTF8String:segment.first.c_str()];
+      NSString* word = [NSString stringWithUTF8String:segment.second.c_str()];
+      if (key && word) [segments addObject:@{@"key" : key, @"word" : word}];
+    }
+    NSString* text = [NSString stringWithUTF8String:candidate.text.c_str()];
+    if (!text) continue;
+    [result addObject:@{
+      @"text" : text,
+      @"consumed" : @(candidate.consumed),
+      @"score" : @(candidate.score),
+      @"segments" : segments,
+    }];
+  }
+  return result;
 }
 
 - (void)commitSegments:(NSArray<NSDictionary*>*)segments {
@@ -353,6 +380,7 @@ withIntermediateDirectories:YES
   NSString* str = [[NSString alloc] initWithData:json
                                         encoding:NSUTF8StringEncoding];
   np_commit(_ctx, str.UTF8String);
+  ++_queryGeneration;
   _dirty = YES;
 }
 
