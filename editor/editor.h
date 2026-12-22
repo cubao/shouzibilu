@@ -75,6 +75,11 @@ class Editor {
   void SetFileCommandHandler(std::function<void(View)> handler) {
     file_command_ = std::move(handler);
   }
+  // The terminal owns tab navigation.  The editor only reports gt/gT after
+  // resolving the two-key Normal-mode sequence.
+  void SetTabHandler(std::function<void(bool)> handler) {
+    tab_command_ = std::move(handler);
+  }
   // For hosts tracking rich-text positions. Called before each splice, including
   // undo, with scalar offsets into the current text. Do not re-enter the editor.
   void SetEditObserver(std::function<void(Range, View)> observer) {
@@ -201,6 +206,7 @@ class Editor {
   std::optional<BlockInsert> block_insert_;
   Text command_, message_;
   std::function<void(View)> file_command_;
+  std::function<void(bool)> tab_command_;
   std::function<void(Range, View)> edit_observer_;
   bool english_ = false, comma_ = false;
   bool single_open_ = true, double_open_ = true;

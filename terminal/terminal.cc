@@ -10,6 +10,9 @@
 #include <csignal>
 #include <cstdio>
 #include <cwchar>
+#include <filesystem>
+#include <memory>
+#include <vector>
 #include <utility>
 
 #include "keyboard.h"
@@ -76,76 +79,242 @@ struct Terminal {
   }
 };
 
+namespace fs = std::filesystem;
+
 void Save(Document& file, const Editor& e, Text& message, const std::string& destination = "") {
   file.Write(e.text(), destination);
   message = U"Written " + Decode(file.path());
 }
 
-bool Execute(View command, Document& file, const Editor& e, Text& message) {
-  auto i = command.find(' ');
-  View word = command.substr(0, i);
-  auto arg = i == View::npos ? i : command.find_first_not_of(' ', i);
-  if (word == U":q!") return true;
-  if (word == U":q") {
-    if (file.saved() == e.text()) return true;
-    message = U"Unsaved changes. :w to save, :q! to discard";
-  } else if (word == U":w" || word == U":wq" || word == U":x") {
-    Save(file, e, message, arg == View::npos ? "" : Encode(command.substr(arg)));
-    return word != U":w";
-  } else if (word.size() > 1)
-    message = U"Unknown command. Use :set, :w, :q, :q! or :wq";
-  return false;
-}
+struct Buffer {
+  std::unique_ptr<Document> file;
+  std::unique_ptr<Editor> editor;
+  std::unique_ptr<DirectoryView> directory;
+  Text message;
+  bool IsDirectory() const { return directory != nullptr; }
+};
+
+class Workspace {
+ public:
+  Workspace(const std::string& path, bool english, bool vim)
+      : english_(english), vim_(vim) {
+    std::error_code ec;
+    if (!path.empty() && fs::is_directory(path, ec))
+      AddDirectory(path);
+    else
+      AddFile(path);
+  }
+
+  Buffer& Current() { return *tabs_[active_]; }
+  const Buffer& Current() const { return *tabs_[active_]; }
+  size_t active() const { return active_; }
+  size_t size() const { return tabs_.size(); }
+  bool quit() const { return quit_; }
+  void Quit() { quit_ = true; }
+
+  void Attach(Buffer* buffer) {
+    if (!buffer->editor) return;
+    buffer->editor->SetFileCommandHandler([this, buffer](View command) {
+      Execute(buffer, command);
+    });
+    buffer->editor->SetTabHandler([this, buffer](bool forward) {
+      if (tabs_[active_].get() == buffer) Switch(forward);
+    });
+  }
+
+  void AddFile(const std::string& path) {
+    auto buffer = std::make_unique<Buffer>();
+    buffer->file = std::make_unique<Document>(path);
+    buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
+    if (!vim_) {
+      Options options;
+      options.vim = false;
+      buffer->editor->Configure(options);
+    }
+    Buffer* raw = buffer.get();
+    tabs_.push_back(std::move(buffer));
+    Attach(raw);
+  }
+
+  void AddDirectory(const std::string& path) {
+    auto buffer = std::make_unique<Buffer>();
+    buffer->directory = std::make_unique<DirectoryView>(path);
+    tabs_.push_back(std::move(buffer));
+    active_ = tabs_.size() - 1;
+  }
+
+  void Switch(bool forward) {
+    if (tabs_.size() < 2) {
+      Current().message = U"Only one tab";
+      return;
+    }
+    if (forward)
+      active_ = (active_ + 1) % tabs_.size();
+    else
+      active_ = (active_ + tabs_.size() - 1) % tabs_.size();
+  }
+
+  void CloseCurrent(bool force) {
+    auto& buffer = Current();
+    if (!force && buffer.editor && buffer.file->saved() != buffer.editor->text()) {
+      buffer.message = U"Unsaved changes. :w to save, :q! to discard";
+      return;
+    }
+    tabs_.erase(tabs_.begin() + active_);
+    if (tabs_.empty()) {
+      quit_ = true;
+      return;
+    }
+    if (active_ >= tabs_.size()) active_ = tabs_.size() - 1;
+  }
+
+  void Open(const std::string& path) {
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) {
+      Current().message.clear();
+      Current().directory = std::make_unique<DirectoryView>(path);
+      Current().file.reset();
+      Current().editor.reset();
+      return;
+    }
+    auto buffer = std::make_unique<Buffer>();
+    buffer->file = std::make_unique<Document>(path);
+    buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
+    if (!vim_) {
+      Options options;
+      options.vim = false;
+      buffer->editor->Configure(options);
+    }
+    Buffer* raw = buffer.get();
+    tabs_[active_] = std::move(buffer);
+    Attach(raw);
+  }
+
+  DirectoryView::Action DirectoryKey(const std::string& key, std::string* path) {
+    auto action = Current().directory->Key(key, path);
+    if (action == DirectoryView::Action::NextTab) Switch(true);
+    else if (action == DirectoryView::Action::PreviousTab) Switch(false);
+    else if (action == DirectoryView::Action::Open && path) Open(*path);
+    else if (action == DirectoryView::Action::Quit) quit_ = true;
+    return action;
+  }
+
+ private:
+  std::string CurrentDirectory(const Buffer& buffer) const {
+    if (!buffer.IsDirectory() && buffer.file && !buffer.file->path().empty()) {
+      std::error_code ec;
+      auto absolute = fs::absolute(buffer.file->path(), ec);
+      if (!ec) return absolute.parent_path().string();
+    }
+    if (buffer.directory) return buffer.directory->root().string();
+    return fs::current_path().string();
+  }
+
+  void Execute(Buffer* buffer, View command) {
+    auto i = command.find(' ');
+    View word = command.substr(0, i);
+    auto arg = i == View::npos ? i : command.find_first_not_of(' ', i);
+    try {
+      if (word == U":q!" || word == U":qa!") {
+        CloseCurrent(true);
+      } else if (word == U":q" || word == U":qa") {
+        CloseCurrent(false);
+      } else if (word == U":Te" || word == U":Le" || word == U":Texplore" ||
+                 word == U":Lexplore") {
+        AddDirectory(CurrentDirectory(*buffer));
+      } else if (word == U":w" || word == U":wq" || word == U":x") {
+        if (!buffer->editor) {
+          buffer->message = U"Directory view cannot be written";
+        } else {
+          Save(*buffer->file, *buffer->editor, buffer->message,
+               arg == View::npos ? "" : Encode(command.substr(arg)));
+          if (word != U":w") CloseCurrent(false);
+        }
+      } else if (word == U":e" || word == U":edit") {
+        if (arg == View::npos) throw std::runtime_error("Missing file name");
+        Open(Encode(command.substr(arg)));
+      } else if (word.size() > 1) {
+        buffer->message = U"Unknown command. Use :Te, :Le, :w, :q, :q! or :wq";
+      }
+    } catch (const std::exception& error) {
+      buffer->message = Decode(error.what());
+    }
+  }
+
+  bool english_ = false, vim_ = true, quit_ = false;
+  std::vector<std::unique_ptr<Buffer>> tabs_;
+  size_t active_ = 0;
+};
 
 }  // namespace
 
 int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english,
         bool vim) {
   DisplayLocale locale;
-  Document file(path);
-  Editor e(file.saved(), english);
-  if (!vim) {
-    Options options;
-    options.vim = false;
-    e.Configure(options);
-  }
+  Workspace workspace(path, english, vim);
   Terminal terminal;
   Keyboard keyboard(layout);
   Screen screen;
-  Text message;
-  bool quit = false;
-  e.SetFileCommandHandler([&](View command) { quit = Execute(command, file, e, message); });
   bool dirty = true;
   bool discard_exit = false;
-  while (!stopping) {
+  size_t drawn_tab = static_cast<size_t>(-1);
+  while (!stopping && !workspace.quit()) {
+    auto& buffer = workspace.Current();
+    if (drawn_tab != workspace.active()) {
+      screen.Reset();
+      drawn_tab = workspace.active();
+      dirty = true;
+      discard_exit = false;
+    }
     if (dirty || resized) {
       resized = 0;
-      screen.Draw(e, file, message);
+      if (buffer.editor)
+        screen.Draw(*buffer.editor, *buffer.file, buffer.message, workspace.active(), workspace.size());
+      else
+        screen.Draw(*buffer.directory, buffer.message, workspace.active(), workspace.size());
     }
-    auto event = keyboard.Read(e.mode() == Mode::Insert || e.mode() == Mode::Search);
+    auto event = keyboard.Read(buffer.editor &&
+                               (buffer.editor->mode() == Mode::Insert ||
+                                buffer.editor->mode() == Mode::Search));
     if (event.key == "EOF") return 1;
     dirty = !event.key.empty();  // no redraw on modifier presses / key releases
     if (!dirty) continue;
-    message.clear();
+    buffer.message.clear();
+    if (buffer.directory) {
+      try {
+        buffer.directory->ClearMessage();
+        if (event.key == "Paste")
+          buffer.directory->Paste(Decode(event.paste));
+        else {
+          std::string opened;
+          workspace.DirectoryKey(event.key, &opened);
+        }
+      } catch (const std::exception& error) {
+        buffer.message = Decode(error.what());
+      }
+      if (workspace.quit()) return 0;
+      continue;
+    }
+    auto& e = *buffer.editor;
     if (!vim && (event.key == "Ctrl+S" || event.key == "Command+S" ||
                  event.key == "Ctrl+X" || event.key == "Command+X")) {
       try {
         if (event.key == "Ctrl+S" || event.key == "Command+S") {
-          Save(file, e, message);
+          Save(*buffer.file, e, buffer.message);
           discard_exit = false;
         } else if (!e.composition().raw.empty()) {
-          message = U"Finish the current input before exiting";
+          buffer.message = U"Finish the current input before exiting";
           discard_exit = false;
-        } else if (file.saved() == e.text()) {
+        } else if (buffer.file->saved() == e.text()) {
           return 0;
         } else if (discard_exit) {
           return 0;
         } else {
           discard_exit = true;
-          message = U"Unsaved changes. Save with Ctrl/Cmd+S, or press Ctrl/Cmd+X again to discard";
+          buffer.message = U"Unsaved changes. Save with Ctrl/Cmd+S, or press Ctrl/Cmd+X again to discard";
         }
       } catch (const std::exception& err) {
-        message = Decode(err.what());
+        buffer.message = Decode(err.what());
         discard_exit = false;
       }
       continue;
@@ -156,9 +325,9 @@ int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, b
         e.Paste(Decode(event.paste));
       else
         e.Key(event.key, engine);
-      if (quit) return 0;
+      if (workspace.quit()) return 0;
     } catch (const std::exception& err) {
-      message = Decode(err.what());
+      buffer.message = Decode(err.what());
     }
   }
   return 128 + stopping;

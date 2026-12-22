@@ -98,7 +98,15 @@ void Popup(std::string& out, const Composition& c, size_t y, size_t x, size_t he
 }
 }  // namespace
 
+void Screen::Reset() {
+  top_ = left_ = gutter_ = revision_ = 0;
+}
+
 void Screen::Draw(const Editor& e, const Document& file, View message) {
+  Draw(e, file, message, 0, 1);
+}
+
+void Screen::Draw(const Editor& e, const Document& file, View message, size_t tab, size_t tabs) {
   winsize win{};
   ioctl(STDOUT_FILENO, TIOCGWINSZ, &win);
   const size_t rows = std::max(3, win.ws_row ? int(win.ws_row) : 24);
@@ -201,6 +209,7 @@ void Screen::Draw(const Editor& e, const Document& file, View message) {
   status += Decode(row + ":" + column);
   if (column.size() < 3) status.append(3 - column.size(), ' ');
   status += U"  ";
+  if (tabs > 1) status += Decode("[" + std::to_string(tab + 1) + "/" + std::to_string(tabs) + "]  ");
   status += file.path().empty() ? U"[No Name]" : Decode(file.path());
   out += "\033[7m";
   Label(out, status, cols);
@@ -231,6 +240,56 @@ void Screen::Draw(const Editor& e, const Document& file, View message) {
   out += (prompt_cursor || e.mode() == Mode::Insert) ? "\033[6 q" : "\033[2 q";
   out += "\033[0m";
   MoveTo(out, y, x);
+  out += "\033[?25h";
+  size_t n = 0;
+  while (n < out.size()) {
+    auto written = write(STDOUT_FILENO, out.data() + n, out.size() - n);
+    if (written <= 0) break;
+    n += written;
+  }
+}
+
+void Screen::Draw(DirectoryView& directory, View message, size_t tab, size_t tabs) {
+  winsize win{};
+  ioctl(STDOUT_FILENO, TIOCGWINSZ, &win);
+  const size_t rows = std::max(3, win.ws_row ? int(win.ws_row) : 24);
+  const size_t cols = std::max(3, win.ws_col ? int(win.ws_col) : 80);
+  const size_t height = rows - 2;
+  directory.Resize(height);
+  std::string out = "\033[?25l";
+  for (size_t y = 1; y <= height; ++y) {
+    Row(out, y);
+    const size_t index = directory.top() + y - 1;
+    if (index >= directory.entries().size()) continue;
+    const auto& entry = directory.entries()[index];
+    if (index == directory.cursor()) out += "\033[7m";
+    std::string line(entry.depth * 2, ' ');
+    line += entry.directory ? (entry.expanded ? "▾ " : "▸ ") : "  ";
+    line += entry.label;
+    Label(out, Decode(line), cols);
+    if (index == directory.cursor()) out += "\033[0m";
+  }
+  Row(out, height + 1);
+  Text status = U" DIRECTORY ";
+  if (tabs > 1) status += Decode("[" + std::to_string(tab + 1) + "/" + std::to_string(tabs) + "]  ");
+  status += Decode(directory.root().string());
+  out += "\033[7m";
+  Label(out, status, cols);
+  out += "\033[K";
+  Row(out, height + 2);
+  Text prompt = directory.prompt();
+  if (!prompt.empty())
+    Label(out, prompt + directory.input(), cols, true);
+  else if (!message.empty())
+    Label(out, message, cols);
+  else if (!directory.message().empty())
+    Label(out, directory.message(), cols);
+  else
+    Label(out, U"Enter open/expand   n new   r rename   d delete   h/l collapse/expand   : commands",
+          cols);
+  const bool prompt_cursor = !directory.prompt().empty();
+  out += "\033[6 q\033[0m";
+  MoveTo(out, height + 2, prompt_cursor ? Cells(directory.prompt()) + Cells(directory.input()) + 1 : 1);
   out += "\033[?25h";
   size_t n = 0;
   while (n < out.size()) {

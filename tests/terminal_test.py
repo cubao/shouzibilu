@@ -348,6 +348,23 @@ with tempfile.TemporaryDirectory() as tmp:
     edit(["--novim", "--english", path], b"X\x18\x18", ["Unsaved changes"])
     assert path.read_text() == "abc"
 
+    # Directory tabs keep the document tab, and the tree supports basic file
+    # operations without involving the web editor.
+    tree = Path("tree")
+    tree.mkdir()
+    opened = tree / "opened.txt"
+    opened.write_text("opened\n")
+    frame = edit(
+        [opened], b"\x1b:Te\r\x1bgT\x1bgt\x1b:q!\r", ["DIRECTORY", "opened.txt", "[2/2]"]
+    )
+    assert b"[1/2]" in frame and b"[2/2]" in frame
+    frame = edit(
+        [tree], b"nnew.txt\rrrenamed.txt\rd:q!\r", ["new.txt", "Deleted"]
+    )
+    assert (tree / "renamed.txt").exists()
+    assert not (tree / "opened.txt").exists()
+    edit([tree], b"\r\x1b:q!\r", ["renamed.txt"])
+
 print(
     "OK: standalone editor, layouts, 9 double pinyin schemes, env/CLI, repeat, gv, "
     "paging, modifiers, selections, popup, tabs, status, novim, save/quit, terminal restore"

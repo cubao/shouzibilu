@@ -49,6 +49,8 @@ void Help() {
   v character, V line, Ctrl+V block, gv reselect, * search selection, / ? search, n N next.
   ciw change word, . repeat last change, u undo, :set nu! toggle line numbers.
   :set noet / :set et literal Tab / spaces (ts=sw=4). :w [file] save, :q, :wq, :q! discard.
+  :Te / :Le open the current document directory. In a directory: Enter open/expand,
+  n new file, r rename, d delete, gt/gT switch tabs.
   GPL-3.0. Dictionary: msime-dictionary dict-v2.1.21.
   Bigram subset: Chinese Wikipedia contributors, CC BY-SA 4.0.)");
 }

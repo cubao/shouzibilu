@@ -350,6 +350,8 @@ void Editor::NormalKey(const std::string& key) {
         Operate(std::exchange(op_, 0), {0, End(pos_)}, true);
       else
         pos_ = Clamp(First(0));
+    } else if ((c == 't' || c == 'T') && !op_ && !visual && tab_command_) {
+      tab_command_(c == 't');
     } else {
       if (c == 'J' && !op_ && !visual) Join(false);
       op_ = 0;
