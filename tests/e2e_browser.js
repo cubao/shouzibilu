@@ -123,6 +123,8 @@ const PORT = process.env.E2E_PORT || 8971;
         return el && (el.title || (el.closest("label") || {}).title);
       }));
   check("控件都有悬停说明", hasTitles);
+  check("模糊音支持逐项配置", await page.locator(".fuzzy-pair").count() === 12 &&
+    await page.locator("#fuzzyDetails summary").getAttribute("title") !== null);
 
   const initialSize = page.viewportSize();
   await page.setViewportSize({width: 390, height: 844});

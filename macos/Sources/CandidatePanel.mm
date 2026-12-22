@@ -108,7 +108,7 @@ static const CGFloat kCornerRadius = 8;
     NSArray<NSString*>* row = _rows[r];
     CGFloat x = kPadH;
     for (NSUInteger c = 0; c < row.count && c < _widths.size(); ++c) {
-      NSString* hint = c ? [NSString stringWithFormat:@"%lu", (unsigned long)((c + 1) % 10)] : @"␣";
+      NSString* hint = [NSString stringWithFormat:@"%lu", (unsigned long)((c + 1) % 10)];
       CGFloat textY = kPadV + r * kRowHeight +
                       (kRowHeight - kFontSize) / 2 - 2;  // 视觉垂直居中
       [hint drawAtPoint:NSMakePoint(x, textY + 3)

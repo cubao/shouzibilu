@@ -16,6 +16,12 @@
          flex-wrap: wrap; gap: 4px 10px; }
   .bar label { gap: 4px; white-space: nowrap; }
   .bar input[type="checkbox"] { margin: 0; }
+  .bar details.fuzzy-settings { margin: 0; font-size: 14px; color: #666; }
+  .fuzzy-settings summary { cursor: pointer; white-space: nowrap; }
+  .fuzzy-pairs { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 8px;
+                 max-width: 360px; border: 1px solid #ddd; border-radius: 4px;
+                 background: #fafafa; line-height: 1.8; }
+  .fuzzy-pairs label { gap: 4px; white-space: nowrap; }
   .controls { gap: 7px; }
   select, button { font-size: 14px; }
   .ime-wrap { flex: 1; min-height: 240px; border: 1px solid #ccc; border-radius: 6px;
@@ -122,7 +128,24 @@
     <label title="Tab 与缩进固定为 4 列。编辑 Makefile 时取消勾选，或用 :set noet 输入制表符"><input type="checkbox" id="expandTab" checked> 展开 Tab</label>
   </div>
   <span id="mode" title="当前模式：NORMAL 普通 / 插入（中·EN） / VISUAL 字符、行或块选择 / SEARCH 查找 / COMMAND 命令">…</span>
-  <label title="模糊音：z=zh、c=ch、s=sh、in=ing、en=eng 混同匹配"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
+  <label title="模糊音总开关。规则可在右侧逐项选择"><input type="checkbox" id="fuzzy" checked> 模糊音</label>
+  <details id="fuzzyDetails" class="fuzzy-settings">
+    <summary title="逐项选择要启用的模糊音规则">逐项设置</summary>
+    <div class="fuzzy-pairs">
+      <label title="z 与 zh 混同"><input class="fuzzy-pair" type="checkbox" data-from="z" data-to="zh" checked> z/zh</label>
+      <label title="c 与 ch 混同"><input class="fuzzy-pair" type="checkbox" data-from="c" data-to="ch" checked> c/ch</label>
+      <label title="s 与 sh 混同"><input class="fuzzy-pair" type="checkbox" data-from="s" data-to="sh" checked> s/sh</label>
+      <label title="n 与 l 混同"><input class="fuzzy-pair" type="checkbox" data-from="n" data-to="l"> n/l</label>
+      <label title="f 与 h 混同"><input class="fuzzy-pair" type="checkbox" data-from="f" data-to="h"> f/h</label>
+      <label title="r 与 l 混同"><input class="fuzzy-pair" type="checkbox" data-from="r" data-to="l"> r/l</label>
+      <label title="an 与 ang 混同"><input class="fuzzy-pair" type="checkbox" data-from="an" data-to="ang"> an/ang</label>
+      <label title="en 与 eng 混同"><input class="fuzzy-pair" type="checkbox" data-from="en" data-to="eng" checked> en/eng</label>
+      <label title="in 与 ing 混同"><input class="fuzzy-pair" type="checkbox" data-from="in" data-to="ing" checked> in/ing</label>
+      <label title="ian 与 iang 混同"><input class="fuzzy-pair" type="checkbox" data-from="ian" data-to="iang"> ian/iang</label>
+      <label title="uan 与 uang 混同"><input class="fuzzy-pair" type="checkbox" data-from="uan" data-to="uang"> uan/uang</label>
+      <label title="i 与 ü 混同"><input class="fuzzy-pair" type="checkbox" data-from="i" data-to="v"> i/ü</label>
+    </div>
+  </details>
   <label>符号
     <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
       <option value="zh">中文符号</option>
@@ -174,6 +197,7 @@ const numberBox = document.getElementById("lineNumbers");
 const expandBox = document.getElementById("expandTab");
 const punctSel = document.getElementById("punct");
 const fuzzyBox = document.getElementById("fuzzy");
+const fuzzyPairs = [...document.querySelectorAll(".fuzzy-pair")];
 const pagingSel = document.getElementById("paging");
 const vkbSel = document.getElementById("vkb");
 // 触屏环境（决定是否用 readonly 屏蔽系统键盘 + 自绘细光标）
@@ -193,7 +217,7 @@ buildInfoEl.textContent = BUILD_INFO || "开发版";
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
 const BOOT_CONTROLS = [
   editor, mappingsTa, schemeSel, layoutSel, keyModeSel, vimBox, numberBox, expandBox, punctSel,
-  fuzzyBox, pagingSel, vkbSel,
+  fuzzyBox, ...fuzzyPairs, pagingSel, vkbSel,
   ...document.querySelectorAll(".bar button"),
   ...document.querySelectorAll("#mappings + div button"),
 ];
@@ -331,9 +355,23 @@ function saveSettings() {
   localStorage.setItem(LS_SETTINGS, JSON.stringify({
     scheme: schemeSel.value, layout: layoutSel.value, customLayout, keyMode: keyModeSel.value,
     vim: vimBox.checked, punct: punctSel.value, fuzzy: fuzzyBox.checked,
+    fuzzyPairs: fuzzyPairs.filter(el => el.checked).map(el => [el.dataset.from, el.dataset.to]),
     paging: pagingSel.value, vkb: vkbSel.value,
     lineNumbers: numberBox.checked, expandTab: expandBox.checked,
   }));
+}
+function setFuzzyPairs(pairs) {
+  const keys = new Set((Array.isArray(pairs) ? pairs : []).map(pair =>
+    Array.isArray(pair) && pair.length >= 2 ? `${pair[0]}/${pair[1]}` : ""));
+  for (const el of fuzzyPairs) {
+    const key = `${el.dataset.from}/${el.dataset.to}`;
+    const reverse = `${el.dataset.to}/${el.dataset.from}`;
+    el.checked = keys.has(key) || keys.has(reverse);
+  }
+}
+function selectedFuzzyPairs() {
+  if (!fuzzyBox.checked) return [];
+  return fuzzyPairs.filter(el => el.checked).map(el => [el.dataset.from, el.dataset.to]);
 }
 function loadMappings() {
   try {
@@ -409,7 +447,17 @@ async function boot() {
   if (s.lineNumbers != null) numberBox.checked = s.lineNumbers;
   if (s.expandTab != null) expandBox.checked = s.expandTab;
   if (s.punct) punctSel.value = s.punct;
-  if (s.fuzzy != null) fuzzyBox.checked = s.fuzzy;
+  if (Array.isArray(s.fuzzyPairs)) {
+    setFuzzyPairs(s.fuzzyPairs);
+    if (s.fuzzy == null) fuzzyBox.checked = s.fuzzyPairs.length > 0;
+  } else if (Array.isArray(s.fuzzy)) {
+    // 兼容曾经尝试过的数组格式
+    setFuzzyPairs(s.fuzzy);
+    fuzzyBox.checked = s.fuzzy.length > 0;
+  } else if (s.fuzzy != null) {
+    // 兼容旧版只有总开关的设置，保留原来的五条默认规则
+    fuzzyBox.checked = !!s.fuzzy;
+  }
   if (s.paging) pagingSel.value = s.paging === "[]" ? ",." : s.paging;
   if (s.vkb) vkbSel.value = s.vkb;
 
@@ -459,7 +507,8 @@ function rebuildEngine(discardLearning = false) {
   if (discardLearning) { clearTimeout(saveTimer); saveTimer = null; }
   else flushLearning();
   const config = { max_candidates: 50, shuangpin: schemeSel.value };
-  if (fuzzyBox.checked) config.fuzzy = [["z","zh"],["c","ch"],["s","sh"],["in","ing"],["en","eng"]];
+  const fuzzy = selectedFuzzyPairs();
+  if (fuzzy.length) config.fuzzy = fuzzy;
   config.user_freq = learningData();
   const t0 = performance.now();
   const ctx = ImeEditor.createContext(Module, config, dictData);
@@ -543,6 +592,8 @@ schemeSel.onchange = () => {
   saveSettings(); editor.focus();
 };
 fuzzyBox.onchange = () => { rebuildEngine(); saveSettings(); editor.focus(); };
+for (const checkbox of fuzzyPairs)
+  checkbox.onchange = () => { rebuildEngine(); saveSettings(); editor.focus(); };
 const layoutFile = document.getElementById("layoutFile");
 function applyLayout() {
   ime.setOption({layout: activeLayout()});
