@@ -37,15 +37,25 @@ int Number(std::string_view s, int fallback = 0) {
 }  // namespace
 
 std::string Keyboard::Key(int code, int mods) const {
-  if (mods & (2 | 8 | 16 | 32)) return {};  // Alt/Super/... are not text.
   if (mods & 4) {
     if (code == 'c' || code == '[') return "Escape";
+    if (code == 's' || (code >= 32 && code < 127 && layout_[code] == "s")) return "Ctrl+S";
+    if (code == 'x' || (code >= 32 && code < 127 && layout_[code] == "x")) return "Ctrl+X";
     if (!(mods & 1) && (code == 'v' || (code >= 32 && code < 127 && layout_[code] == "v")))
       return "Ctrl+V";
     return {};
   }
+  if ((mods & 8) && !(mods & (1 | 2 | 4 | 16 | 32))) {
+    if (code == 's' || (code >= 32 && code < 127 && layout_[code] == "s"))
+      return "Command+S";
+    if (code == 'x' || (code >= 32 && code < 127 && layout_[code] == "x"))
+      return "Command+X";
+  }
+  if (mods & (2 | 8 | 16 | 32)) return {};  // Alt/other modifiers are not text.
   switch (code) {
+    case 19: return "Ctrl+S";
     case 22: return "Ctrl+V";
+    case 24: return "Ctrl+X";
     case 3:
     case 27: return "Escape";
     case 8:

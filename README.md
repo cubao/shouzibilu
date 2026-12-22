@@ -39,6 +39,12 @@ cmake --build build/cmake --parallel
 或按 `/` 进入 Search，单独按下再放开 Control 或 Shift，也可以按 `F2`。Normal 和 Visual
 直接处理 Vim 命令。`Ctrl+Space` 留给系统输入源。拼音和候选在光标附近显示，靠近底部时向上展开。
 
+### 普通编辑模式
+
+`szvim --novim [file]` 关闭 Vim 模式，启动后直接编辑文本。Home、End、方向键、退格、Delete、Enter
+和粘贴仍按普通编辑器方式工作，中文输入和双拼仍然可用。`Ctrl/Cmd+S` 保存，`Ctrl/Cmd+X` 在文件已保存时退出。
+有未保存修改时第一次按 `Ctrl/Cmd+X` 会提示，连续再按一次才放弃修改退出。终端需要把 Command 快捷键转发给程序，Control 快捷键在所有终端中可用。
+
 - 支持 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) 的终端会发送修饰键的按下和释放。szvim 退出时恢复协议状态。
 - 在本机 macOS 的 Terminal.app 中，前台编辑器等待插入或搜索按键时会读取
   [Quartz 修饰键状态和事件计数](https://developer.apple.com/documentation/coregraphics/cgeventsource)，
@@ -48,6 +54,7 @@ cmake --build build/cmake --parallel
 | 命令或选项 | 作用 |
 |---|---|
 | `szvim [file]` | 新建或打开一个 UTF-8 文本文件，默认中文全拼 |
+| `szvim --novim [file]` | 普通编辑模式，关闭 Vim 命令 |
 | `--shuangpin 方案` | 选择双拼。`--ziranma` 是自然码的快捷选项，`--full` 切回全拼 |
 | `--keyboard-layout 布局或路径` | 默认 `qwerty`，也可写 `--layout` 或 `--keyboardlayout` |
 | `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |

@@ -6,6 +6,7 @@
 
 namespace szvim {
 const char* Editor::ModeName() const {
+  if (!options_.vim) return "EDIT";
   switch (mode_) {
     case Mode::Insert: return "INSERT";
     case Mode::Visual: return "VISUAL";

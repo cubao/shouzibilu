@@ -352,6 +352,7 @@ TEST(editor, no_vim_and_dynamic_mapping) {
   Options o;
   o.vim = false;
   f.e.Configure(o);
+  ASSERT(f.e.ModeName() == std::string("EDIT"));
   f.Type(U",check nihao ");
   ASSERT_EQ(f.e.text(), U"✅你好");
   f.Key("Escape");
