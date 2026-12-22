@@ -126,7 +126,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_columns;
+  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode;
   NSButton *_english, *_lm, *_comma, *_export, *_apply;
   NSTextField *_limit, *_message, *_query, *_layoutInfo, *_fuzzyExtra;
   NSArray<NSButton*>* _fuzzyChecks;
@@ -207,12 +207,16 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   [_columns setAccessibilityLabel:@"每行候选"];
   _columns.toolTip = @"常规输入用数字键选择对应的列，0 选第 10 列。";
   [page addSubview:_columns];
-  _english = Check(page, @"启动时使用英文", 178);
-  _lm = Check(page, @"使用二元语言模型优化整句候选", 213);
-  _comma = Check(page, @"用逗号触发动态词", 248);
+  _activationMode = Choice(page, @"切换到输入法时", 178);
+  Item(_activationMode, @"强制中文", @"chinese");
+  Item(_activationMode, @"强制英文", @"english");
+  Item(_activationMode, @"恢复之前状态", @"previous");
+  _english = Check(page, @"启动时使用英文", 213);
+  _lm = Check(page, @"使用二元语言模型优化整句候选", 248);
+  _comma = Check(page, @"用逗号触发动态词", 283);
   Caption(page, @"例如输入 ,check 后按空格插入 ✅。可在配置目录修改 mappings.json。",
-          NSMakeRect(151, 279, 375, 42), YES);
-  Caption(page, @"模糊音（逐项选择）", NSMakeRect(12, 319, 120, 22));
+          NSMakeRect(151, 314, 375, 42), YES);
+  Caption(page, @"模糊音（逐项选择）", NSMakeRect(12, 354, 120, 22));
   NSMutableArray* checks = [NSMutableArray array];
   NSArray* presets = FuzzyPresets();
   for (NSUInteger i = 0; i < presets.count; ++i) {
@@ -223,14 +227,14 @@ NSTextView* Output(NSView* parent, NSRect frame) {
         [NSString stringWithFormat:@"%@ / %@", pair[0], pair[1]]
                                       target:nil
                                       action:nil];
-    check.frame = NSMakeRect(132 + 205 * column, 334 + 28 * row, 195, 24);
+    check.frame = NSMakeRect(132 + 205 * column, 369 + 26 * row, 195, 24);
     [page addSubview:check];
     [checks addObject:check];
   }
   _fuzzyChecks = [checks copy];
-  Caption(page, @"其他（逗号分隔，如 ian/iang）", NSMakeRect(12, 508, 185, 22), YES);
+  Caption(page, @"其他（逗号分隔，如 ian/iang）", NSMakeRect(12, 528, 185, 22), YES);
   _fuzzyExtra = [NSTextField textFieldWithString:@""];
-  _fuzzyExtra.frame = NSMakeRect(200, 505, 330, 25);
+  _fuzzyExtra.frame = NSMakeRect(200, 525, 330, 25);
   _fuzzyExtra.placeholderString = @"例如 in/ing, an/ang";
   [page addSubview:_fuzzyExtra];
 }
@@ -268,6 +272,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "设置与 szvim 选项\n"
                   "拼音方案   --shuangpin NAME、--full、--ziranma\n"
                   "键盘布局   --keyboard-layout NAME 或 JSON 文件、--export-layout\n"
+                  "切换到输入法时   强制中文、强制英文或恢复之前状态\n"
                   "启动英文   --english      关闭语言模型   --no-lm\n"
                   "模糊音     --fuzzy in/ing,an/ang；环境变量 SHOUZIBILU_FUZZY\n\n"
       stringByAppendingString:SZBInstaller.help];
@@ -309,6 +314,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   if (scheme && [_scheme indexOfItemWithRepresentedObject:scheme] == -1)
     Item(_scheme, @"沿用 config.json 的双拼配置", scheme);
   Select(_scheme, scheme);
+  id activationMode = config[@"activation_mode"];
+  Select(_activationMode, activationMode ? activationMode : @"chinese");
   [self setLayout:config[@"keyboard_layout"]];
   id limit = config[@"max_candidates"];
   _limit.integerValue = [limit isKindOfClass:NSNumber.class] ? [limit integerValue] : 200;
@@ -410,6 +417,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   config[@"keyboard_layout"] = _layout.selectedItem.representedObject;
   config[@"max_candidates"] = @(limit);
   config[@"candidate_columns"] = _columns.selectedItem.representedObject;
+  config[@"activation_mode"] = _activationMode.selectedItem.representedObject;
   config[@"english"] = @(_english.state == NSControlStateValueOn);
   config[@"no_lm"] = @(_lm.state != NSControlStateValueOn);
   NSMutableArray* fuzzy = [NSMutableArray array];

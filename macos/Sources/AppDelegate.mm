@@ -8,22 +8,6 @@
 
 static NSString* const kSettingsChanged = @"im.cubao.inputmethod.Shouzibilu.settingsChanged";
 
-static NSImage* ModeIcon(BOOL ascii) {
-  NSString* text = ascii ? @"英" : @"中";
-  NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(18, 18)];
-  [image lockFocus];
-  NSDictionary* attributes = @{
-    NSFontAttributeName : [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
-    NSForegroundColorAttributeName : NSColor.labelColor,
-  };
-  NSSize size = [text sizeWithAttributes:attributes];
-  [text drawAtPoint:NSMakePoint((18 - size.width) / 2, (18 - size.height) / 2)
-     withAttributes:attributes];
-  [image unlockFocus];
-  [image setTemplate:YES];
-  return image;
-}
-
 // The standalone process has no main nib. Give its text fields and window
 // the standard menu shortcuts, without modifying the IMK service's menus.
 static void InstallSettingsMenu() {
@@ -49,7 +33,14 @@ static void InstallSettingsMenu() {
 
 - (void)updateStatusIcon {
   if (!_statusItem.button) return;
-  _statusItem.button.image = ModeIcon(_asciiMode);
+  // A title is deliberately used instead of a freshly rasterized template
+  // image. AppKit may retain the old template image for an IMK service's
+  // status item even after button.image is replaced.
+  _statusItem.button.image = nil;
+  _statusItem.button.title = _asciiMode ? @"英" : @"中";
+  _statusItem.button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+  _statusItem.button.imagePosition = NSNoImage;
+  _statusItem.button.needsDisplay = YES;
   _statusItem.button.toolTip = _asciiMode ? @"手自笔录：英文输入"
                                          : @"手自笔录：中文输入";
   _statusItem.button.accessibilityLabel = _statusItem.button.toolTip;
@@ -62,6 +53,22 @@ static void InstallSettingsMenu() {
 
 - (void)toggleStatusMode:(id)sender {
   self.asciiMode = !self.asciiMode;
+}
+
+- (void)inputSourceDidActivate {
+  NSString* mode = self.engine.configuration[@"activation_mode"];
+  if (![mode isKindOfClass:NSString.class] || mode.length == 0)
+    mode = @"chinese";
+  if ([mode isEqualToString:@"english"])
+    self.asciiMode = YES;
+  else if ([mode isEqualToString:@"chinese"])
+    self.asciiMode = NO;
+  // "previous" intentionally leaves asciiMode untouched. The IMK service
+  // stays alive while input sources are switched, so this is the prior mode.
+}
+
+- (void)inputSourceWillDeactivate {
+  // Keep the current mode in the live service for the "previous" policy.
 }
 
 - (void)showSettingsFromStatusItem:(id)sender {

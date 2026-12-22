@@ -605,8 +605,14 @@ static NSString* MapPunct(unichar ch) {
 }
 
 - (void)deactivateServer:(id)sender {
+  [(SZBAppDelegate*)NSApp.delegate inputSourceWillDeactivate];
   [_input deactivate:sender];
   [super deactivateServer:sender];
+}
+
+- (void)activateServer:(id)sender {
+  [(SZBAppDelegate*)NSApp.delegate inputSourceDidActivate];
+  [super activateServer:sender];
 }
 
 - (void)inputControllerWillClose {

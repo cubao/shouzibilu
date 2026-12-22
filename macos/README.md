@@ -24,7 +24,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 
 设置窗口包含输入、工具和帮助三页。
 
-- 输入页可以选择全拼或双拼、键盘布局、候选数量上限、每行候选数、启动时英文、语言模型和动态词。
+- 输入页可以选择全拼或双拼、键盘布局、候选数量上限、每行候选数、切换到输入法时的中英文状态、启动时英文、语言模型和动态词。
 - 工具页可以查询候选、管理输入源、打开配置目录。
 - 帮助页列出常用按键和命令行选项。
 
@@ -60,6 +60,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 {
   "shuangpin": "xiaohe",
   "keyboard_layout": "dvorak-mod",
+  "activation_mode": "chinese",
   "english": false,
   "no_lm": false,
   "max_candidates": 200,
@@ -68,6 +69,8 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
   "fuzzy": [["z", "zh"], ["in", "ing"], ["an", "ang"]]
 }
 ```
+
+`activation_mode` 控制切换到手自笔录时的状态，可选 `chinese`、`english` 或 `previous`，默认是 `chinese`。
 
 设置窗口的「模糊音（逐项选择）」可以分别开启常用声母和韵母规则，其他规则可在
 同一行输入 `ian/iang,uan/uang`。规则也能直接编辑 `config.json` 的 `fuzzy` 数组，

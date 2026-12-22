@@ -13,6 +13,10 @@ static NSURL* gSupportDir;
 @interface ShouzibiluInputController : IMKInputController
 @end
 
+@interface SZBAppDelegate (Testing)
+- (void)installStatusItem;
+@end
+
 @interface SZBTestApp : SZBAppDelegate
 @property(nonatomic) SZBLEngine* currentEngine;
 @end
@@ -133,6 +137,50 @@ TEST(macos, input_menu_has_only_native_actions) {
   NSMenu* menu = [controller menu];
   for (NSMenuItem* item in menu.itemArray)
     ASSERT(![item.title containsString:@"编辑"]);
+}
+
+TEST(macos, status_icon_tracks_language) {
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  [app installStatusItem];
+  NSStatusItem* item = [app valueForKey:@"_statusItem"];
+  app.asciiMode = NO;
+  ASSERT([item.button.title isEqual:@"中"]);
+  app.asciiMode = YES;
+  ASSERT([item.button.title isEqual:@"英"]);
+}
+
+TEST(macos, input_source_activation_mode_controls_language) {
+  NSURL* config = [gSupportDir URLByAppendingPathComponent:@"config.json"];
+  for (NSDictionary* entry : @[
+         @{ @"activation_mode" : @"chinese" },
+         @{ @"activation_mode" : @"english" },
+         @{ @"activation_mode" : @"previous" },
+       ]) {
+    NSData* data = [NSJSONSerialization dataWithJSONObject:entry options:0 error:nil];
+    ASSERT([data writeToURL:config options:NSDataWritingAtomic error:nil]);
+    auto app = [[SZBTestApp alloc] init];
+    app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+    app.asciiMode = YES;
+    [app inputSourceDidActivate];
+    if ([entry[@"activation_mode"] isEqual:@"chinese"])
+      ASSERT(!app.asciiMode);
+    else if ([entry[@"activation_mode"] isEqual:@"english"])
+      ASSERT(app.asciiMode);
+    else
+      ASSERT(app.asciiMode);
+  }
+  [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
+}
+
+TEST(macos, input_source_activation_defaults_to_chinese) {
+  NSURL* config = [gSupportDir URLByAppendingPathComponent:@"config.json"];
+  [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  app.asciiMode = YES;
+  [app inputSourceDidActivate];
+  ASSERT(!app.asciiMode);
 }
 
 
