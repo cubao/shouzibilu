@@ -76,6 +76,11 @@ struct Terminal {
   }
 };
 
+void Save(Document& file, const Editor& e, Text& message, const std::string& destination = "") {
+  file.Write(e.text(), destination);
+  message = U"Written " + Decode(file.path());
+}
+
 bool Execute(View command, Document& file, const Editor& e, Text& message) {
   auto i = command.find(' ');
   View word = command.substr(0, i);
@@ -85,8 +90,7 @@ bool Execute(View command, Document& file, const Editor& e, Text& message) {
     if (file.saved() == e.text()) return true;
     message = U"Unsaved changes. :w to save, :q! to discard";
   } else if (word == U":w" || word == U":wq" || word == U":x") {
-    file.Write(e.text(), arg == View::npos ? "" : Encode(command.substr(arg)));
-    message = U"Written " + Decode(file.path());
+    Save(file, e, message, arg == View::npos ? "" : Encode(command.substr(arg)));
     return word != U":w";
   } else if (word.size() > 1)
     message = U"Unknown command. Use :set, :w, :q, :q! or :wq";
@@ -95,10 +99,16 @@ bool Execute(View command, Document& file, const Editor& e, Text& message) {
 
 }  // namespace
 
-int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english) {
+int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english,
+        bool vim) {
   DisplayLocale locale;
   Document file(path);
   Editor e(file.saved(), english);
+  if (!vim) {
+    Options options;
+    options.vim = false;
+    e.Configure(options);
+  }
   Terminal terminal;
   Keyboard keyboard(layout);
   Screen screen;
@@ -106,6 +116,7 @@ int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, b
   bool quit = false;
   e.SetFileCommandHandler([&](View command) { quit = Execute(command, file, e, message); });
   bool dirty = true;
+  bool discard_exit = false;
   while (!stopping) {
     if (dirty || resized) {
       resized = 0;
@@ -116,6 +127,30 @@ int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, b
     dirty = !event.key.empty();  // no redraw on modifier presses / key releases
     if (!dirty) continue;
     message.clear();
+    if (!vim && (event.key == "Ctrl+S" || event.key == "Command+S" ||
+                 event.key == "Ctrl+X" || event.key == "Command+X")) {
+      try {
+        if (event.key == "Ctrl+S" || event.key == "Command+S") {
+          Save(file, e, message);
+          discard_exit = false;
+        } else if (!e.composition().raw.empty()) {
+          message = U"Finish the current input before exiting";
+          discard_exit = false;
+        } else if (file.saved() == e.text()) {
+          return 0;
+        } else if (discard_exit) {
+          return 0;
+        } else {
+          discard_exit = true;
+          message = U"Unsaved changes. Save with Ctrl/Cmd+S, or press Ctrl/Cmd+X again to discard";
+        }
+      } catch (const std::exception& err) {
+        message = Decode(err.what());
+        discard_exit = false;
+      }
+      continue;
+    }
+    discard_exit = false;
     try {
       if (event.key == "Paste")
         e.Paste(Decode(event.paste));

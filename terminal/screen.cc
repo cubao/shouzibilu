@@ -219,8 +219,9 @@ void Screen::Draw(const Editor& e, const Document& file, View message) {
     Label(out, message, cols);
   else
     Label(out,
-          e.mode() == Mode::Insert ? U"Ctrl / Shift / F2 中英    Esc NORMAL"
-                                   : U"i INSERT   v/V/Ctrl+V VISUAL   :set nu!   :w :q :wq",
+          !e.options().vim ? U"Ctrl / Shift / F2 中英   Ctrl/Cmd+S 保存   Ctrl/Cmd+X 退出"
+                           : e.mode() == Mode::Insert ? U"Ctrl / Shift / F2 中英    Esc NORMAL"
+                                                      : U"i INSERT   v/V/Ctrl+V VISUAL   :set nu!   :w :q :wq",
           cols);
 
   if (!c.raw.empty()) Popup(out, c, line - top_ + 1, gutter + col - left_ + 1, height, cols);

@@ -26,6 +26,7 @@ void Help() {
   --keyboardlayout, --layout    aliases for --keyboard-layout
   --export-layout NAME [FILE]   write a built-in layout as JSON (default stdout)
   --export-keyboard-layout, --export-keyboardlayout   aliases for --export-layout
+  --novim                    ordinary editor mode without Vim commands
   --english                 start Insert in English
   --no-lm                   disable the bigram language model
   -h, --help                show this help
@@ -51,7 +52,7 @@ std::string Default(const char* name, const char* fallback) {
 }
 
 int Start(int argc, char** argv) {
-  bool english = false, lm = true, flags = true;
+  bool english = false, vim = true, lm = true, flags = true;
   std::string path, output;
   auto scheme = Default("SHOUZIBILU_SHUANGPIN", "full");
   auto layout = Default("SHOUZIBILU_KEYBOARDLAYOUT", "qwerty");
@@ -76,6 +77,8 @@ int Start(int argc, char** argv) {
       flags = false;
     else if (arg == "--english")
       english = true;
+    else if (arg == "--novim")
+      vim = false;
     else if (arg == "--no-lm")
       lm = false;
     else if (arg == "--ziranma" || arg == "--full" || arg == "--quanpin")
@@ -106,7 +109,7 @@ int Start(int argc, char** argv) {
   if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
     throw std::invalid_argument("an interactive terminal is required");
   auto engine = szvim::BundledEngine(std::move(config), lm);
-  return szvim::Run(path, *engine, keys, english);
+  return szvim::Run(path, *engine, keys, english, vim);
 }
 }  // namespace
 

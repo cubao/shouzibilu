@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "guobiao": "nihcuijt",
         "shoudao": "nihdeijr",
     }
-    for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT"]:
+    for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT", "--novim"]:
         assert option in help_text, option
     layouts = {name: json.loads(cli("--export-layout", name)) for name in names}
     us = layouts["qwerty"]
@@ -304,7 +304,35 @@ with tempfile.TemporaryDirectory() as tmp:
     edit([path], b"Gdd:w\rA2\x1b:wq\r")
     assert path.read_bytes() == b"a2"
 
+    # --novim is a continuous editor. Home/End move within the current line,
+    # Ctrl+S saves, and Ctrl+X exits after the file is saved.
+    path.write_text("abc\ndef")
+    edit(
+        ["--novim", "--english", path],
+        b"X\x1b[FY\x1b[HZ\x13\x18",
+        ["EDIT", "Ctrl/Cmd+S"],
+    )
+    assert path.read_text() == "ZXabcY\ndef"
+
+    # Vim keystrokes are ordinary text in this mode.
+    path.write_text("")
+    edit(["--novim", "--english", path], b"i:wq\x13\x18")
+    assert path.read_text() == "i:wq"
+
+    # Kitty CSI-u Command shortcuts use the same ordinary-editor actions when
+    # a terminal forwards the Command key to the pty.
+    path.write_text("abc")
+    command_s = b"\x1b[115;9u"
+    command_x = b"\x1b[120;9u"
+    edit(["--novim", "--english", path], b"X" + command_s + command_x)
+    assert path.read_text() == "Xabc"
+
+    # A first quit request protects unsaved text. A second one discards it.
+    path.write_text("abc")
+    edit(["--novim", "--english", path], b"X\x18\x18", ["Unsaved changes"])
+    assert path.read_text() == "abc"
+
 print(
     "OK: standalone editor, layouts, 9 double pinyin schemes, env/CLI, repeat, gv, "
-    "paging, modifiers, selections, popup, tabs, status, save/quit, terminal restore"
+    "paging, modifiers, selections, popup, tabs, status, novim, save/quit, terminal restore"
 )
