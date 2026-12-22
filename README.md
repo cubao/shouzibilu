@@ -60,6 +60,8 @@ cmake --build build/cmake --parallel
 | `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |
 | `--english` | 第一次进入 Insert 时使用英文 |
 | `--no-lm` | 跳过 bigram，使用 unigram 分段解码 |
+| `--fuzzy PAIRS` | 开启模糊音规则，例如 `in/ing,an/ang`，可重复传入 |
+| `--no-fuzzy` | 清除环境变量和此前参数提供的全部模糊音规则 |
 | `:w` / `:w 新路径` | 保存 / 另存并切换到新路径，拒绝覆盖另一个已有文件 |
 | `:q` / `:q!` | 退出 / 丢弃修改退出 |
 | `:wq` / `:x` | 保存后退出 |
@@ -76,10 +78,16 @@ cmake --build build/cmake --parallel
 ```sh
 export SHOUZIBILU_SHUANGPIN=ziranma
 export SHOUZIBILU_KEYBOARDLAYOUT=dvorak-mod
+# 规则之间用逗号、空格或分号分隔（含空格时请加引号），规则两侧可用 /、=、: 或 |
+export SHOUZIBILU_FUZZY='z/zh,c/ch,in/ing,an/ang'
 szvim note.txt
 szvim --shuangpin xiaohe note.txt
 szvim --full --layout qwerty Makefile
 ```
+
+`--fuzzy in/ing,an/ang` 可在命令行开启规则，也可以重复传入。命令行参数覆盖
+`SHOUZIBILU_FUZZY`，`--no-fuzzy` 清除全部规则。模糊音规则对称生效，输入和词典
+中的两种拼音都可以互相匹配。
 
 | `--shuangpin` | 方案 | 输入「你好世界」 |
 |---|---|---|

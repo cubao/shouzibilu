@@ -106,6 +106,24 @@ TEST(macos, regular_input_still_composes_and_switches_language) {
   ASSERT(app.asciiMode);
 }
 
+TEST(macos, fuzzy_rules_from_config_reach_input_engine) {
+  NSData* data = [@"{\"fuzzy\":[[\"z\",\"zh\"]]}"
+      dataUsingEncoding:NSUTF8StringEncoding];
+  NSURL* config = [gSupportDir URLByAppendingPathComponent:@"config.json"];
+  ASSERT([data writeToURL:config options:NSDataWritingAtomic error:nil]);
+
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  auto input = [[SZBTestInput alloc] initWithApp:app];
+  auto client = [[SZBTestClient alloc] init];
+  for (NSString* key in @[@"z", @"i"]) {
+    ASSERT([input handleEvent:Key(0, key) client:client]);
+  }
+  ASSERT([input handleEvent:Key(kVK_Space, @" ") client:client]);
+  ASSERT([client.view.string isEqual:@"只"]);
+  [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
+}
+
 TEST(macos, input_menu_has_only_native_actions) {
   auto app = [[SZBTestApp alloc] init];
   app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];

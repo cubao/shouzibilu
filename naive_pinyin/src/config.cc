@@ -34,8 +34,20 @@ Config Config::FromJson(const std::string& json_str) {
       if (!pair.is_array() || pair.size() != 2) {
         throw std::runtime_error("fuzzy entries must be [from, to] pairs");
       }
-      cfg.fuzzy.emplace_back(pair[0].get<std::string>(),
-                             pair[1].get<std::string>());
+      const std::string from = pair[0].get<std::string>();
+      const std::string to = pair[1].get<std::string>();
+      auto valid_part = [](const std::string& value) {
+        if (value.empty()) return false;
+        for (char ch : value) {
+          if (ch < 'a' || ch > 'z') return false;
+        }
+        return true;
+      };
+      if (!valid_part(from) || !valid_part(to) || from == to) {
+        throw std::runtime_error(
+            "fuzzy pair sides must be different lowercase pinyin parts");
+      }
+      cfg.fuzzy.emplace_back(from, to);
     }
   }
 

@@ -98,6 +98,21 @@ TEST(matcher, fuzzy_initial_expands_lookup) {
   ASSERT(found);
 }
 
+TEST(matcher, fuzzy_final_expands_lookup) {
+  Dict dict;
+  const char* text = "zhang\t张:900\nling\t灵:880\n";
+  dict.Load(text, std::strlen(text));
+  Matcher matcher(dict, {{"an", "ang"}, {"in", "ing"}}, 10, 1100);
+
+  bool found_zhang = false;
+  for (const auto& c : matcher.Match("zhan")) found_zhang |= c.text == "张";
+  ASSERT(found_zhang);
+
+  bool found_ling = false;
+  for (const auto& c : matcher.Match("lin")) found_ling |= c.text == "灵";
+  ASSERT(found_ling);
+}
+
 TEST(matcher, partial_consumption_on_garbage_tail) {
   auto cands = MakeMatcher().Match("nihaox");
   ASSERT(!cands.empty());

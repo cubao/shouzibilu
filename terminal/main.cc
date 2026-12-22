@@ -1,11 +1,14 @@
 // 手自笔录 · GPL-3.0. Parse settings before touching the terminal.
 #include <unistd.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "document.h"
 #include "layout.h"
@@ -29,9 +32,13 @@ void Help() {
   --novim                    ordinary editor mode without Vim commands
   --english                 start Insert in English
   --no-lm                   disable the bigram language model
+  --fuzzy PAIRS              enable pairs such as in/ing,an/ang (repeatable)
+  --no-fuzzy                 disable all fuzzy pairs
   -h, --help                show this help
 
-  Flags override SHOUZIBILU_SHUANGPIN and SHOUZIBILU_KEYBOARDLAYOUT.
+  Flags override SHOUZIBILU_SHUANGPIN, SHOUZIBILU_KEYBOARDLAYOUT and
+  SHOUZIBILU_FUZZY. PAIRS may be comma, space or semicolon separated (quote
+  values containing spaces), with /, =, : or | between the two pinyin parts.
   Use US QWERTY input for remapping. Pasted text is never translated.
   szvim --shuangpin xiaohe --layout dvorak-mod notes.txt
   szvim --export-layout qwerty > my-keys.json
@@ -51,11 +58,64 @@ std::string Default(const char* name, const char* fallback) {
   return value && *value ? value : fallback;
 }
 
+void AddFuzzyPair(const std::string& token,
+                  std::vector<std::pair<std::string, std::string>>* pairs,
+                  std::unordered_set<std::string>* seen) {
+  if (token.empty()) return;
+  const size_t separator = token.find_first_of("/=:|");
+  if (separator == std::string::npos || separator == 0 ||
+      separator + 1 >= token.size() ||
+      token.find_first_of("/=:|", separator + 1) != std::string::npos) {
+    throw std::invalid_argument(
+        "fuzzy pairs must look like in/ing,an/ang");
+  }
+  const std::string from = token.substr(0, separator);
+  const std::string to = token.substr(separator + 1);
+  for (char ch : from + to) {
+    if (ch < 'a' || ch > 'z') {
+      throw std::invalid_argument(
+          "fuzzy pairs must contain lowercase ASCII pinyin");
+    }
+  }
+  if (from == to) {
+    throw std::invalid_argument("fuzzy pair sides must differ");
+  }
+  const std::string key = from + "\n" + to;
+  const std::string reverse = to + "\n" + from;
+  if (seen->insert(key).second && !seen->count(reverse)) {
+    pairs->emplace_back(from, to);
+  }
+}
+
+std::vector<std::pair<std::string, std::string>> ParseFuzzy(
+    const std::string& spec) {
+  std::vector<std::pair<std::string, std::string>> pairs;
+  if (spec.empty() || spec == "none" || spec == "off" || spec == "0")
+    return pairs;
+  std::unordered_set<std::string> seen;
+  std::string token;
+  auto flush = [&] {
+    if (!token.empty()) AddFuzzyPair(token, &pairs, &seen);
+    token.clear();
+  };
+  for (char ch : spec) {
+    if (ch == ',' || ch == ';' || std::isspace(static_cast<unsigned char>(ch)))
+      flush();
+    else
+      token.push_back(ch);
+  }
+  flush();
+  return pairs;
+}
+
 int Start(int argc, char** argv) {
   bool english = false, vim = true, lm = true, flags = true;
   std::string path, output;
   auto scheme = Default("SHOUZIBILU_SHUANGPIN", "full");
   auto layout = Default("SHOUZIBILU_KEYBOARDLAYOUT", "qwerty");
+  const std::string fuzzy_env = Default("SHOUZIBILU_FUZZY", "");
+  std::vector<std::pair<std::string, std::string>> fuzzy;
+  bool fuzzy_set = false;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (!flags || arg.empty() || arg[0] != '-') {
@@ -81,6 +141,18 @@ int Start(int argc, char** argv) {
       vim = false;
     else if (arg == "--no-lm")
       lm = false;
+    else if (arg == "--no-fuzzy") {
+      fuzzy.clear();
+      fuzzy_set = true;
+    }
+    else if (option == "--fuzzy") {
+      auto values = ParseFuzzy(value());
+      if (!fuzzy_set) {
+        fuzzy.clear();
+        fuzzy_set = true;
+      }
+      fuzzy.insert(fuzzy.end(), values.begin(), values.end());
+    }
     else if (arg == "--ziranma" || arg == "--full" || arg == "--quanpin")
       scheme = arg.substr(2);
     else if (option == "--shuangpin")
@@ -93,6 +165,7 @@ int Start(int argc, char** argv) {
     else
       throw std::invalid_argument("unknown option: " + arg);
   }
+  if (!fuzzy_set) fuzzy = ParseFuzzy(fuzzy_env);
   if (!output.empty()) {
     auto json = szvim::KeyboardLayout::Export(output);
     if (path.empty()) {
@@ -106,6 +179,7 @@ int Start(int argc, char** argv) {
   naive_pinyin::Config config;
   config.max_candidates = 50;
   config.shuangpin_map = naive_pinyin::ShuangpinMap(scheme);
+  config.fuzzy = std::move(fuzzy);
   if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
     throw std::invalid_argument("an interactive terminal is required");
   auto engine = szvim::BundledEngine(std::move(config), lm);

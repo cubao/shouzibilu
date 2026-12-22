@@ -50,6 +50,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 | Cmd/Ctrl/Opt 组合键 | 交给当前应用 |
 
 候选窗每页最多显示 4 行，默认每行 9 个候选。输入法会在连续分次上屏组成新词时学习 2–8 字词语，动态词和搜索不会改变词频。
+输入法运行时会在菜单栏显示状态图标，中文模式显示「中」，英文模式显示「英」。
 
 ## 配置与词表
 
@@ -63,9 +64,14 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
   "no_lm": false,
   "max_candidates": 200,
   "candidate_columns": 9,
-  "dynamic_comma": false
+  "dynamic_comma": false,
+  "fuzzy": [["z", "zh"], ["in", "ing"], ["an", "ang"]]
 }
 ```
+
+设置窗口的「模糊音（逐项选择）」可以分别开启常用声母和韵母规则，其他规则可在
+同一行输入 `ian/iang,uan/uang`。规则也能直接编辑 `config.json` 的 `fuzzy` 数组，
+每项是 `["from", "to"]`。输入规则对称生效。
 
 `bigram.bin` 可以覆盖内置语言模型，`*.dict.txt` 可以追加用户词表，`user_freq.json` 保存调频和自造词。输入法菜单中的「重新加载词库与配置」会重新读取这些文件。
 

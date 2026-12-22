@@ -99,6 +99,14 @@ with tempfile.TemporaryDirectory() as tmp:
     }
     for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT", "--novim"]:
         assert option in help_text, option
+    assert "--fuzzy" in help_text and "SHOUZIBILU_FUZZY" in help_text
+    assert "fuzzy pairs" in cli("--fuzzy", "bad", success=False)
+    os.environ["SHOUZIBILU_FUZZY"] = "in/ing,an/ang"
+    assert "--fuzzy" in cli("--help")
+    os.environ["SHOUZIBILU_FUZZY"] = "bad"
+    # An explicit disable flag must take precedence over a malformed environment value.
+    assert "--fuzzy" in cli("--no-fuzzy", "--help")
+    os.environ.pop("SHOUZIBILU_FUZZY")
     layouts = {name: json.loads(cli("--export-layout", name)) for name in names}
     us = layouts["qwerty"]
     assert layouts["dvorak-mod"]["KeyF"] == ["i", "I"]
@@ -116,6 +124,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "unknown" in cli("--export-layout", "missing", success=False)
     assert "missing value" in cli("--keyboard-layout", success=False)
     assert "unknown" in cli("--layout", "missing.json", success=False)
+
+    # Fuzzy pairs reach the bundled engine from both the flag and the environment.
+    path.write_bytes(b"")
+    edit(["--fuzzy", "z/zh", path], b"izi \x1b:wq\r")
+    assert path.read_text() == "只"
+    path.write_bytes(b"")
+    edit([path], b"izi \x1b:wq\r", env={**os.environ, "SHOUZIBILU_FUZZY": "z/zh"})
+    assert path.read_text() == "只"
 
     # Remap editor commands, pinyin, shifted letters, and :wq, never paste.
     for name, table in layouts.items():

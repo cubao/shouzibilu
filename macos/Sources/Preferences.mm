@@ -49,6 +49,47 @@ NSButton* Button(NSView* view, NSString* text, id target, SEL action, NSRect fra
   return button;
 }
 
+NSArray<NSArray<NSString*>*>* FuzzyPresets() {
+  return @[
+    @[@"z", @"zh"], @[@"c", @"ch"], @[@"s", @"sh"],
+    @[@"n", @"l"], @[@"f", @"h"], @[@"r", @"l"],
+    @[@"an", @"ang"], @[@"en", @"eng"], @[@"in", @"ing"],
+    @[@"ian", @"iang"], @[@"uan", @"uang"], @[@"u", @"v"],
+  ];
+}
+
+BOOL IsAsciiLower(NSString* value) {
+  for (NSUInteger i = 0; i < value.length; ++i) {
+    unichar ch = [value characterAtIndex:i];
+    if (ch < 'a' || ch > 'z') return NO;
+  }
+  return value.length != 0;
+}
+
+BOOL ParseFuzzyToken(NSString* token, NSString** from, NSString** to) {
+  NSCharacterSet* separators =
+      [NSCharacterSet characterSetWithCharactersInString:@"/=:|"];
+  NSRange range = [token rangeOfCharacterFromSet:separators];
+  if (range.location == NSNotFound || range.location == 0 ||
+      range.location + 1 >= token.length ||
+      [[token substringFromIndex:range.location + 1]
+              rangeOfCharacterFromSet:separators]
+          .location != NSNotFound)
+    return NO;
+  NSString* lhs = [token substringToIndex:range.location];
+  NSString* rhs = [token substringFromIndex:range.location + 1];
+  if (!IsAsciiLower(lhs) || !IsAsciiLower(rhs) || [lhs isEqualToString:rhs])
+    return NO;
+  if (from) *from = lhs;
+  if (to) *to = rhs;
+  return YES;
+}
+
+BOOL FuzzyPairMatches(NSArray<NSString*>* pair, NSString* from, NSString* to) {
+  return ([pair[0] isEqualToString:from] && [pair[1] isEqualToString:to]) ||
+         ([pair[0] isEqualToString:to] && [pair[1] isEqualToString:from]);
+}
+
 NSPopUpButton* Choice(NSView* view, NSString* title, CGFloat y, CGFloat width = 262) {
   Caption(view, title, NSMakeRect(12, y + 5, 112, 22));
   auto popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, y, width, 29) pullsDown:NO];
@@ -87,13 +128,14 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSSegmentedControl* _tabs;
   NSPopUpButton *_scheme, *_layout, *_columns;
   NSButton *_english, *_lm, *_comma, *_export, *_apply;
-  NSTextField *_limit, *_message, *_query, *_layoutInfo;
+  NSTextField *_limit, *_message, *_query, *_layoutInfo, *_fuzzyExtra;
+  NSArray<NSButton*>* _fuzzyChecks;
   NSTextView* _result;
 }
 
 - (instancetype)initWithEngine:(SZBLEngine*)engine {
   auto window =
-      [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 470)
+      [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 700)
                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                     backing:NSBackingStoreBuffered
                                       defer:NO];
@@ -116,7 +158,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     [root addSubview:_tabs];
     NSMutableArray* pages = [NSMutableArray array];
     for (NSInteger i = 0; i < _tabs.segmentCount; ++i) {
-      auto page = [[SZBForm alloc] initWithFrame:NSMakeRect(24, 65, 552, 335)];
+      auto page = [[SZBForm alloc] initWithFrame:NSMakeRect(24, 65, 552, 555)];
       [root addSubview:page];
       [pages addObject:page];
     }
@@ -126,13 +168,13 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     [self helpPage:_pages[2]];
     [self changePage:nil];
 
-    NSBox* line = [[NSBox alloc] initWithFrame:NSMakeRect(24, 404, 552, 1)];
+    NSBox* line = [[NSBox alloc] initWithFrame:NSMakeRect(24, 624, 552, 1)];
     line.boxType = NSBoxSeparator;
     [root addSubview:line];
-    _message = Caption(root, @"", NSMakeRect(32, 420, 364, 43), YES);
+    _message = Caption(root, @"", NSMakeRect(32, 640, 364, 43), YES);
     _message.maximumNumberOfLines = 2;
-    Button(root, @"关闭", self, @selector(close), NSMakeRect(393, 420, 76, 32));
-    _apply = Button(root, @"应用设置", self, @selector(apply:), NSMakeRect(475, 420, 105, 32));
+    Button(root, @"关闭", self, @selector(close), NSMakeRect(393, 640, 76, 32));
+    _apply = Button(root, @"应用设置", self, @selector(apply:), NSMakeRect(475, 640, 105, 32));
     _apply.bezelColor = NSColor.controlAccentColor;
     [self loadSettings];
   }
@@ -170,6 +212,27 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _comma = Check(page, @"用逗号触发动态词", 248);
   Caption(page, @"例如输入 ,check 后按空格插入 ✅。可在配置目录修改 mappings.json。",
           NSMakeRect(151, 279, 375, 42), YES);
+  Caption(page, @"模糊音（逐项选择）", NSMakeRect(12, 319, 120, 22));
+  NSMutableArray* checks = [NSMutableArray array];
+  NSArray* presets = FuzzyPresets();
+  for (NSUInteger i = 0; i < presets.count; ++i) {
+    NSArray* pair = presets[i];
+    NSUInteger column = i / 6;
+    NSUInteger row = i % 6;
+    NSButton* check = [NSButton checkboxWithTitle:
+        [NSString stringWithFormat:@"%@ / %@", pair[0], pair[1]]
+                                      target:nil
+                                      action:nil];
+    check.frame = NSMakeRect(132 + 205 * column, 334 + 28 * row, 195, 24);
+    [page addSubview:check];
+    [checks addObject:check];
+  }
+  _fuzzyChecks = [checks copy];
+  Caption(page, @"其他（逗号分隔，如 ian/iang）", NSMakeRect(12, 508, 185, 22), YES);
+  _fuzzyExtra = [NSTextField textFieldWithString:@""];
+  _fuzzyExtra.frame = NSMakeRect(200, 505, 330, 25);
+  _fuzzyExtra.placeholderString = @"例如 in/ing, an/ang";
+  [page addSubview:_fuzzyExtra];
 }
 
 - (void)toolsPage:(NSView*)page {
@@ -197,7 +260,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
 }
 
 - (void)helpPage:(NSView*)page {
-  NSTextView* help = Output(page, NSMakeRect(8, 0, 536, 327));
+  NSTextView* help = Output(page, NSMakeRect(8, 0, 536, 505));
   help.string = [@"常规输入\n"
                   "小写字母组码，↑↓ 移行，←→ 改组词位置。\n"
                   "空格或 1 选首列，2–9 选对应列，0 选第 10 列。每行数量可在「输入」里设置。\n"
@@ -205,7 +268,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "设置与 szvim 选项\n"
                   "拼音方案   --shuangpin NAME、--full、--ziranma\n"
                   "键盘布局   --keyboard-layout NAME 或 JSON 文件、--export-layout\n"
-                  "启动英文   --english      关闭语言模型   --no-lm\n\n"
+                  "启动英文   --english      关闭语言模型   --no-lm\n"
+                  "模糊音     --fuzzy in/ing,an/ang；环境变量 SHOUZIBILU_FUZZY\n\n"
       stringByAppendingString:SZBInstaller.help];
 }
 
@@ -252,6 +316,31 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   _english.state = Flag(config[@"english"]);
   _comma.state = Flag(config[@"dynamic_comma"]);
   _lm.state = [SZBLEngine usesLanguageModel:config];
+
+  NSMutableArray* remaining = [NSMutableArray array];
+  NSArray* fuzzy = [config[@"fuzzy"] isKindOfClass:NSArray.class]
+                        ? config[@"fuzzy"]
+                        : @[];
+  for (NSButton* check in _fuzzyChecks) check.state = NSControlStateValueOff;
+  for (id value in fuzzy) {
+    if (![value isKindOfClass:NSArray.class] || [value count] != 2 ||
+        ![value[0] isKindOfClass:NSString.class] ||
+        ![value[1] isKindOfClass:NSString.class])
+      continue;
+    NSString* from = value[0];
+    NSString* to = value[1];
+    BOOL preset = NO;
+    NSArray* presets = FuzzyPresets();
+    for (NSUInteger i = 0; i < presets.count; ++i) {
+      if (FuzzyPairMatches(presets[i], from, to)) {
+        _fuzzyChecks[i].state = NSControlStateValueOn;
+        preset = YES;
+        break;
+      }
+    }
+    if (!preset) [remaining addObject:[NSString stringWithFormat:@"%@/%@", from, to]];
+  }
+  _fuzzyExtra.stringValue = [remaining componentsJoinedByString:@", "];
 }
 
 - (void)setLayout:(NSString*)name {
@@ -323,6 +412,33 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   config[@"candidate_columns"] = _columns.selectedItem.representedObject;
   config[@"english"] = @(_english.state == NSControlStateValueOn);
   config[@"no_lm"] = @(_lm.state != NSControlStateValueOn);
+  NSMutableArray* fuzzy = [NSMutableArray array];
+  NSArray* presets = FuzzyPresets();
+  for (NSUInteger i = 0; i < presets.count; ++i) {
+    if (_fuzzyChecks[i].state == NSControlStateValueOn)
+      [fuzzy addObject:presets[i]];
+  }
+  for (NSString* raw in [_fuzzyExtra.stringValue componentsSeparatedByString:@","]) {
+    NSString* token = [raw stringByTrimmingCharactersInSet:
+                                 NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!token.length) continue;
+    NSString* from = nil;
+    NSString* to = nil;
+    if (!ParseFuzzyToken(token, &from, &to)) {
+      [self message:[NSString stringWithFormat:@"模糊音格式有误：%@（例如 in/ing）", token]
+              error:YES];
+      return;
+    }
+    BOOL duplicate = NO;
+    for (NSArray* pair in fuzzy) {
+      if (FuzzyPairMatches(pair, from, to)) {
+        duplicate = YES;
+        break;
+      }
+    }
+    if (!duplicate) [fuzzy addObject:@[from, to]];
+  }
+  config[@"fuzzy"] = fuzzy;
   if (_lm.state == NSControlStateValueOn && ![SZBLEngine usesLanguageModel:config]) {
     // Older hand-written configurations can disable decoding via lattice.
     if ([config[@"lattice"] isKindOfClass:NSDictionary.class]) {

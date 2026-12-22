@@ -8,6 +8,22 @@
 
 static NSString* const kSettingsChanged = @"im.cubao.inputmethod.Shouzibilu.settingsChanged";
 
+static NSImage* ModeIcon(BOOL ascii) {
+  NSString* text = ascii ? @"英" : @"中";
+  NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(18, 18)];
+  [image lockFocus];
+  NSDictionary* attributes = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
+    NSForegroundColorAttributeName : NSColor.labelColor,
+  };
+  NSSize size = [text sizeWithAttributes:attributes];
+  [text drawAtPoint:NSMakePoint((18 - size.width) / 2, (18 - size.height) / 2)
+     withAttributes:attributes];
+  [image unlockFocus];
+  [image setTemplate:YES];
+  return image;
+}
+
 // The standalone process has no main nib. Give its text fields and window
 // the standard menu shortcuts, without modifying the IMK service's menus.
 static void InstallSettingsMenu() {
@@ -28,6 +44,59 @@ static void InstallSettingsMenu() {
 
 @implementation SZBAppDelegate {
   SZBPreferences* _preferences;
+  NSStatusItem* _statusItem;
+}
+
+- (void)updateStatusIcon {
+  if (!_statusItem.button) return;
+  _statusItem.button.image = ModeIcon(_asciiMode);
+  _statusItem.button.toolTip = _asciiMode ? @"手自笔录：英文输入"
+                                         : @"手自笔录：中文输入";
+  _statusItem.button.accessibilityLabel = _statusItem.button.toolTip;
+}
+
+- (void)setAsciiMode:(BOOL)asciiMode {
+  _asciiMode = asciiMode;
+  [self updateStatusIcon];
+}
+
+- (void)toggleStatusMode:(id)sender {
+  self.asciiMode = !self.asciiMode;
+}
+
+- (void)showSettingsFromStatusItem:(id)sender {
+  [self showSettings];
+}
+
+- (void)quitFromStatusItem:(id)sender {
+  [NSApp terminate:nil];
+}
+
+- (void)installStatusItem {
+  _statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+  NSMenu* menu = [[NSMenu alloc] initWithTitle:@"手自笔录"];
+  NSMenuItem* toggle = [[NSMenuItem alloc]
+      initWithTitle:@"切换中英文"
+             action:@selector(toggleStatusMode:)
+      keyEquivalent:@""];
+  toggle.target = self;
+  [menu addItem:toggle];
+  [menu addItem:[NSMenuItem separatorItem]];
+  NSMenuItem* settings = [[NSMenuItem alloc]
+      initWithTitle:@"手自笔录设置…"
+             action:@selector(showSettingsFromStatusItem:)
+      keyEquivalent:@""];
+  settings.target = self;
+  [menu addItem:settings];
+  [menu addItem:[NSMenuItem separatorItem]];
+  NSMenuItem* quit = [[NSMenuItem alloc]
+      initWithTitle:@"退出输入法服务"
+             action:@selector(quitFromStatusItem:)
+      keyEquivalent:@""];
+  quit.target = self;
+  [menu addItem:quit];
+  _statusItem.menu = menu;
+  [self updateStatusIcon];
 }
 
 + (NSURL*)supportDir {
@@ -49,7 +118,7 @@ static void InstallSettingsMenu() {
     [NSApp terminate:nil];
     return;
   }
-  _asciiMode = [_engine.configuration[@"english"] boolValue];
+  self.asciiMode = [_engine.configuration[@"english"] boolValue];
   if (_settingsOnly) {
     InstallSettingsMenu();
     // Let AppKit finish the switch from LSUIElement before ordering windows.
@@ -58,6 +127,7 @@ static void InstallSettingsMenu() {
     });
     return;
   }
+  [self installStatusItem];
   [NSDistributedNotificationCenter.defaultCenter addObserver:self
                                                     selector:@selector(settingsChanged:)
                                                         name:kSettingsChanged
@@ -94,7 +164,7 @@ static void InstallSettingsMenu() {
   // Accept no configuration over IPC. Re-read and validate our own file.
   NSDictionary* disk = [_engine readConfiguration:nil];
   if (disk && ![disk isEqual:_engine.configuration] && [_engine reload:nil])
-    _asciiMode = [_engine.configuration[@"english"] boolValue];
+    self.asciiMode = [_engine.configuration[@"english"] boolValue];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app {
