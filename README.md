@@ -281,7 +281,7 @@ vim.focus();
 | `ime-editor.js`、`virtual-keyboard.js` | 浏览器按键、候选窗、光标与选区、行号、触屏键盘 |
 | `index.html`、`wasm/`、`data/` | GitHub Pages 从仓库根目录直接部署，含编译产物和紧凑数据 |
 | `macos/` | InputMethodKit 系统输入法、原生设置和候选窗，见 [安装说明](macos/README.md) |
-| `third_party/nlohmann/` | 已入库的 JSON 头文件 |
+| `third_party/` | 直接引入的 fast_float、mio、yyjson 和 unordered_dense 源码 |
 | `tests/`、`tools/` | 原生、伪终端、浏览器与包测试，离线数据转换和质量评测 |
 
 原生与 Python 直接使用 C++ 类型。WebAssembly 导出 `np_editor_create/step/destroy`，
@@ -420,6 +420,6 @@ python3 tools/eval_msime.py ../msime/resources/eval
 再分发须保留署名和修改说明。
 
 感谢 [librime](https://github.com/rime/librime) 提供音节切分与整句匹配的设计参考，
-[nlohmann/json](https://github.com/nlohmann/json) 提供 JSON 解析。
+yyjson 提供 JSON 解析与序列化。
 终端前端参考了 [BusyBox vi](https://github.com/mirror/busybox/blob/master/editors/vi.c)
 的单文件编辑思路，编辑逻辑由本项目独立实现。

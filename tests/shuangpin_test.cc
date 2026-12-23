@@ -6,7 +6,7 @@
 #include "shuangpin.h"
 #include <unordered_map>
 
-#include <nlohmann/json.hpp>
+#include "json_test.h"
 
 #include "../naive_pinyin/src/matcher.h"
 #include "../naive_pinyin/src/syllable.h"
@@ -118,8 +118,8 @@ TEST(shuangpin, fuzzy_still_applies) {
 
 TEST(shuangpin, builtin_profiles_and_legacy_table) {
   using naive_pinyin::ShuangpinMap;
-  using nlohmann::json;
-  auto schemes = json::parse(np_shuangpin_schemes());
+  using test_json::Json;
+  auto schemes = Json::Parse(np_shuangpin_schemes());
   ASSERT_EQ(schemes.size(), 9u);
   struct Example {
     const char *name, *hello, *jing, *zhong, *ang;
@@ -144,7 +144,7 @@ TEST(shuangpin, builtin_profiles_and_legacy_table) {
       ASSERT_EQ(code.size(), 2u);
       ASSERT(naive_pinyin::IsSyllable(py));
     }
-    auto cfg = json{{"shuangpin", example.name}}.dump();
+    auto cfg = std::string("{\"shuangpin\":\"") + example.name + "\"}";
     naive_pinyin::EngineImpl e(naive_pinyin::Config::FromJson(cfg));
     ASSERT(e.LoadDict(kTestDict, std::strlen(kTestDict)));
     auto top = e.Lookup(example.hello).front();
@@ -159,25 +159,28 @@ TEST(shuangpin, builtin_profiles_and_legacy_table) {
   ASSERT_EQ(ShuangpinMap("shoudao").at("dk"), "dia");
   std::ifstream input("wasm/ziranma.json");
   ASSERT(input.good());
-  ASSERT(json(ShuangpinMap("ziranma")) == json::parse(input).at("shuangpin").at("map"));
+  const auto expected = Json::Parse(input).at("shuangpin").at("map");
+  const auto actual = ShuangpinMap("ziranma");
+  ASSERT_EQ(expected.size(), actual.size());
+  for (const auto& [code, syllable] : actual) ASSERT_EQ(expected[code], syllable);
   ASSERT(np_create(R"({"shuangpin":"invalid"})") == nullptr);
 }
 
 TEST(shuangpin, semicolon_only_for_a_valid_second_key) {
-  using nlohmann::json;
+  using test_json::Json;
   naive_pinyin::EngineImpl microsoft(naive_pinyin::Config::FromJson(R"({"shuangpin":"ms"})"));
   const std::string data = "jing\t京:830\nbei jing\t北京:910\n";
   ASSERT(microsoft.LoadDict(data.data(), data.size()));
   ASSERT(microsoft.CanTypeSemicolon("bzj", 3));
   ASSERT(!microsoft.CanTypeSemicolon("bz", 2));
   ASSERT(!microsoft.CanTypeSemicolon("", 0));
-  auto r = json::parse(microsoft.Query("bzj;"));
+  auto r = Json::Parse(microsoft.Query("bzj;"));
   ASSERT_EQ(r["candidates"][0]["text"], "北京");
-  ASSERT_EQ(json::parse(microsoft.Segment("bz'j;"))["path"].back(), 5);
+  ASSERT_EQ(Json::Parse(microsoft.Segment("bz'j;"))["path"].back(), 5);
   for (auto bad : {";", "a;", "j;;", "jj;", "j';", "bz;j"}) {
-    ASSERT(json::parse(microsoft.Query(bad)).contains("error"));
-    ASSERT(json::parse(microsoft.Segment(bad)).contains("error"));
+    ASSERT(Json::Parse(microsoft.Query(bad)).contains("error"));
+    ASSERT(Json::Parse(microsoft.Segment(bad)).contains("error"));
   }
   naive_pinyin::EngineImpl full(naive_pinyin::Config{});
-  ASSERT(json::parse(full.Query("j;")).contains("error"));
+  ASSERT(Json::Parse(full.Query("j;")).contains("error"));
 }

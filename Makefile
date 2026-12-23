@@ -374,7 +374,7 @@ layouts: | $(NATIVE_DIR)
 	cp $(NATIVE_DIR)/keyboard-layouts.json data/keyboard-layouts.json
 
 # 自然码兼容表从 C++ 导出，供已有 npm 用户和 macOS 系统输入法使用。
-$(NATIVE_DIR)/gen_ziranma: tools/gen_ziranma.cc $(NATIVE_DIR)/shuangpin.o $(NATIVE_DIR)/syllable.o
+$(NATIVE_DIR)/gen_ziranma: tools/gen_ziranma.cc $(NATIVE_DIR)/shuangpin.o $(NATIVE_DIR)/syllable.o $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
 
 ziranma: $(NATIVE_DIR)/gen_ziranma
