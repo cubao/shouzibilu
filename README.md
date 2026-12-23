@@ -56,6 +56,7 @@ cmake --build build/cmake --parallel
 | `szvim [file]` | 新建或打开一个 UTF-8 文本文件，默认中文全拼 |
 | `szvim --novim [file]` | 普通编辑模式，关闭 Vim 命令 |
 | `--shuangpin 方案` | 选择双拼。`--ziranma` 是自然码的快捷选项，`--full` 切回全拼 |
+| `--punct STYLE` | 中文状态下的标点风格，`zh`（默认）、`tw`（繁体引号）或 `en`（英文符号） |
 | `--keyboard-layout 布局或路径` | 默认 `qwerty`，也可写 `--layout` 或 `--keyboardlayout` |
 | `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |
 | `--english` | 第一次进入 Insert 时使用英文 |
@@ -78,12 +79,13 @@ cmake --build build/cmake --parallel
 
 ### 选择双拼和键盘布局
 
-运行 `szvim --help` 可列出全部方案和参数。双拼和布局各自按 **命令行参数 → 环境变量 → 默认值** 取值。
+运行 `szvim --help` 可列出全部方案和参数。双拼、布局和标点风格各自按 **命令行参数 → 环境变量 → 默认值** 取值。
 终端默认全拼和 QWERTY。比如想平时用自然码和修改版 Dvorak，偶尔切换小鹤或全拼，可以这样启动。
 
 ```sh
 export SHOUZIBILU_SHUANGPIN=ziranma
 export SHOUZIBILU_KEYBOARDLAYOUT=dvorak-mod
+export SHOUZIBILU_PUNCT_STYLE=zh
 # 规则之间用逗号、空格或分号分隔（含空格时请加引号），规则两侧可用 /、=、: 或 |
 export SHOUZIBILU_FUZZY='z/zh,c/ch,in/ing,an/ang'
 szvim note.txt
@@ -94,6 +96,9 @@ szvim --full --layout qwerty Makefile
 `--fuzzy in/ing,an/ang` 可在命令行开启规则，也可以重复传入。命令行参数覆盖
 `SHOUZIBILU_FUZZY`，`--no-fuzzy` 清除全部规则。模糊音规则对称生效，输入和词典
 中的两种拼音都可以互相匹配。
+
+中文标点按 US 键位处理。简体默认会把 `$`、`^`、`\` 分别写成 `￥`、`……`、`、`，
+并处理常用中文标点键。`--punct en` 保留 ASCII 符号，`--punct tw` 使用繁体中文引号。
 
 | `--shuangpin` | 方案 | 输入「你好世界」 |
 |---|---|---|

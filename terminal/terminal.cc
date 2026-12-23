@@ -96,8 +96,8 @@ struct Buffer {
 
 class Workspace {
  public:
-  Workspace(const std::string& path, bool english, bool vim)
-      : english_(english), vim_(vim) {
+  Workspace(const std::string& path, bool english, bool vim, std::string punct)
+      : english_(english), vim_(vim), punct_(std::move(punct)) {
     std::error_code ec;
     if (!path.empty() && fs::is_directory(path, ec))
       AddDirectory(path);
@@ -126,11 +126,7 @@ class Workspace {
     auto buffer = std::make_unique<Buffer>();
     buffer->file = std::make_unique<Document>(path);
     buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
-    if (!vim_) {
-      Options options;
-      options.vim = false;
-      buffer->editor->Configure(options);
-    }
+    Configure(*buffer->editor);
     Buffer* raw = buffer.get();
     tabs_.push_back(std::move(buffer));
     Attach(raw);
@@ -180,11 +176,7 @@ class Workspace {
     auto buffer = std::make_unique<Buffer>();
     buffer->file = std::make_unique<Document>(path);
     buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
-    if (!vim_) {
-      Options options;
-      options.vim = false;
-      buffer->editor->Configure(options);
-    }
+    Configure(*buffer->editor);
     Buffer* raw = buffer.get();
     tabs_[active_] = std::move(buffer);
     Attach(raw);
@@ -200,6 +192,13 @@ class Workspace {
   }
 
  private:
+  void Configure(Editor& editor) {
+    Options options = editor.options();
+    options.vim = vim_;
+    options.punct = punct_;
+    editor.Configure(std::move(options));
+  }
+
   std::string CurrentDirectory(const Buffer& buffer) const {
     if (!buffer.IsDirectory() && buffer.file && !buffer.file->path().empty()) {
       std::error_code ec;
@@ -242,6 +241,7 @@ class Workspace {
   }
 
   bool english_ = false, vim_ = true, quit_ = false;
+  std::string punct_ = "zh";
   std::vector<std::unique_ptr<Buffer>> tabs_;
   size_t active_ = 0;
 };
@@ -249,9 +249,9 @@ class Workspace {
 }  // namespace
 
 int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english,
-        bool vim) {
+        bool vim, const std::string& punct) {
   DisplayLocale locale;
-  Workspace workspace(path, english, vim);
+  Workspace workspace(path, english, vim, punct);
   Terminal terminal;
   Keyboard keyboard(layout);
   Screen screen;

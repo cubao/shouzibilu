@@ -4,6 +4,7 @@
 #include <naive_pinyin/c_api.h>
 
 #include "json_test.h"
+#include "punctuation.h"
 
 #include "test_framework.h"
 
@@ -47,6 +48,36 @@ TEST(editor, normal_and_pending_keys_bypass_ime) {
   f.Type(U"0xi");
   ASSERT(f.e.english());
   ASSERT_EQ(f.e.text(), U"ello好aabc");
+}
+
+TEST(editor, punctuation_covers_keyboard_symbols_and_styles) {
+  bool single_open = true, double_open = true;
+  ASSERT_EQ(PunctuationFor('$', "zh", single_open, double_open), U"￥");
+  ASSERT_EQ(PunctuationFor('^', "zh", single_open, double_open), U"……");
+  ASSERT_EQ(PunctuationFor('\\', "zh", single_open, double_open), U"、");
+  ASSERT_EQ(PunctuationFor('/', "zh", single_open, double_open), U"/");
+  ASSERT_EQ(PunctuationFor('=', "zh", single_open, double_open), U"=");
+  ASSERT_EQ(PunctuationFor('^', "en", single_open, double_open), U"^");
+
+  bool tw_single = true, tw_double = true;
+  ASSERT_EQ(PunctuationFor('\'', "tw", tw_single, tw_double), U"『");
+  ASSERT_EQ(PunctuationFor('\'', "tw", tw_single, tw_double), U"』");
+  ASSERT_EQ(PunctuationFor('"', "tw", tw_single, tw_double), U"「");
+  ASSERT_EQ(PunctuationFor('"', "tw", tw_single, tw_double), U"」");
+}
+
+TEST(editor, bridge_accepts_public_punctuation_style_option) {
+  auto editor = np_editor_create();
+  auto ctx = np_create("{}");
+  auto step = [&](const char* request) {
+    return test_json::Json::Parse(np_editor_step(editor, ctx, request));
+  };
+  step(R"({"text":"","options":{"vim":false,"punctStyle":"zh"}})");
+  ASSERT_EQ(step(R"({"key":"$"})") ["text"], "￥");
+  step(R"({"options":{"punctStyle":"en"}})");
+  ASSERT_EQ(step(R"({"key":"^"})") ["text"], "￥^");
+  np_editor_destroy(editor);
+  np_destroy(ctx);
 }
 
 TEST(editor, composition_and_grouped_undo) {

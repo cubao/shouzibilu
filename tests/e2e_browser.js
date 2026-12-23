@@ -159,6 +159,22 @@ const PORT = process.env.E2E_PORT || 8971;
 
   // ---------- 1. vim 模式基础 ----------
   check("启动默认普通编辑模式", (await badge()) === "中");
+  check("关闭 vim 时保留原生光标", await page.evaluate(() => {
+    const ed = document.getElementById("editor");
+    return getComputedStyle(ed).caretColor !== "transparent";
+  }));
+  await setDoc("", 0);
+  await page.keyboard.press("Shift+Digit4");
+  await page.keyboard.press("Shift+Digit6");
+  await page.keyboard.press("Backslash");
+  check("简体中文补齐 $ ^ \\ 标点", await value() === "￥……、", await value());
+  await page.selectOption("#punct", "en");
+  await setDoc("", 0);
+  await page.keyboard.press("Shift+Digit4");
+  await page.keyboard.press("Shift+Digit6");
+  await page.keyboard.press("Backslash");
+  check("英文标点保留 ASCII", await value() === "$^\\", await value());
+  await page.selectOption("#punct", "zh");
   await page.check("#vim");
   check("打开 vim 后进入 NORMAL", (await badge()) === "NORMAL");
   await page.keyboard.press("i");

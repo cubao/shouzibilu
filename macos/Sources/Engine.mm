@@ -149,6 +149,10 @@ withIntermediateDirectories:YES
     if (settings[key] && ![settings[key] isKindOfClass:NSNumber.class])
       return Fail(error, [key stringByAppendingString:@" 应为布尔值。"]);
   }
+  id punct = settings[@"punct"];
+  if (punct && (![punct isKindOfClass:NSString.class] ||
+                ![@[@"zh", @"tw", @"en"] containsObject:punct]))
+    return Fail(error, @"punct 必须是 zh、tw 或 en。");
   id activationMode = settings[@"activation_mode"];
   if (activationMode &&
       (![activationMode isKindOfClass:NSString.class] ||

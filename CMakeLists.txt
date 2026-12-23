@@ -12,7 +12,7 @@ file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS naive_pinyin/src/*.cc)
 add_library(szvim_core STATIC
   ${ENGINE_SOURCES}
   third_party/yyjson/yyjson.c
-  editor/editor.cc editor/input.cc editor/motion.cc editor/command.cc editor/visual.cc editor/repeat.cc)
+  editor/editor.cc editor/input.cc editor/punctuation.cc editor/motion.cc editor/command.cc editor/visual.cc editor/repeat.cc)
 set_target_properties(szvim_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(szvim_core PUBLIC naive_pinyin/include naive_pinyin/src
   third_party third_party/mio third_party/unordered_dense third_party/yyjson editor terminal)

@@ -17,7 +17,7 @@ import time
 
 exe = str(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())
 # Ignore local preferences, then set explicit values in precedence tests.
-for key in ("SHOUZIBILU_KEYBOARDLAYOUT", "SHOUZIBILU_SHUANGPIN"):
+for key in ("SHOUZIBILU_KEYBOARDLAYOUT", "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_PUNCT_STYLE"):
     os.environ.pop(key, None)
 esc = b"\x1b"
 shift = b"\x1b[57441;2:1u\x1b[57441;1:3u"
@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT", "--novim"]:
         assert option in help_text, option
     assert "--fuzzy" in help_text and "SHOUZIBILU_FUZZY" in help_text
+    assert "--punct" in help_text and "zh" in help_text and "tw" in help_text
     # An external complete dictionary is accepted directly and leaves a local
     # binary cache for the next launch.
     custom_dict = Path("mini.dict.txt")
@@ -355,6 +356,18 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text("abc")
     edit(["--novim", "--english", path], b"X\x18\x18", ["Unsaved changes"])
     assert path.read_text() == "abc"
+
+    # All three punctuation styles reach the continuous editor. In simplified
+    # Chinese `$`, `^` and `\\` become `￥`, `……` and `、`.
+    path.write_text("")
+    edit(["--novim", "--punct", "zh", path], b"$^" + b"\\" + b"\x13\x18")
+    assert path.read_text() == "￥……、"
+    path.write_text("")
+    edit(["--novim", "--punct", "en", path], b"$^" + b"\\" + b"\x13\x18")
+    assert path.read_text() == "$^\\"
+    path.write_text("")
+    edit(["--novim", "--punct", "tw", path], b"''\"" + b"\x13\x18")
+    assert path.read_text() == "『』「"
 
     # Directory tabs keep the document tab, and the tree supports basic file
     # operations without involving the web editor.

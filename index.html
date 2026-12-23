@@ -147,7 +147,7 @@
     </div>
   </details>
   <label>符号
-    <select id="punct" title="标点键上屏的符号风格&#10;中文：，。；《》“”&#10;英文：,.;<> 直出&#10;繁体：，。；《》「」">
+    <select id="punct" title="标点键上屏的符号风格&#10;中文：常用中文标点（$→￥、^→……、\→、）&#10;英文：ASCII 符号直出&#10;繁体：常用中文标点，使用「」『』引号">
       <option value="zh">中文符号</option>
       <option value="en">英文符号</option>
       <option value="tw">繁体符号</option>
@@ -211,7 +211,7 @@ const buildInfoEl = document.getElementById("buildInfo");
 
 // 版本戳：make wasm 时由 tools/stamp_build.py 写入（日期 + commit 短哈希），
 // 页面上明示构建版本，避免 CDN/浏览器缓存导致新旧混用却看不出来。
-const BUILD_INFO = "2026-12-23 4c9e10d";
+const BUILD_INFO = "2026-12-23 b1332c6";
 buildInfoEl.textContent = BUILD_INFO || "开发版";
 
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。

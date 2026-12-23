@@ -126,7 +126,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode, *_dictionary;
+  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode, *_dictionary, *_punct;
   NSButton *_english, *_lm, *_comma, *_export, *_apply, *_dictImport;
   NSTextField *_limit, *_message, *_query, *_layoutInfo, *_fuzzyExtra;
   NSArray<NSButton*>* _fuzzyChecks;
@@ -211,6 +211,13 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   Item(_activationMode, @"强制中文", @"chinese");
   Item(_activationMode, @"强制英文", @"english");
   Item(_activationMode, @"恢复之前状态", @"previous");
+  Caption(page, @"标点", NSMakeRect(405, 183, 38, 22));
+  _punct = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(444, 178, 86, 29)
+                                      pullsDown:NO];
+  [page addSubview:_punct];
+  Item(_punct, @"简体中文", @"zh");
+  Item(_punct, @"繁体中文", @"tw");
+  Item(_punct, @"英文", @"en");
   _english = Check(page, @"启动时使用英文", 213);
   _lm = Check(page, @"使用二元语言模型优化整句候选", 248);
   _comma = Check(page, @"用逗号触发动态词", 283);
@@ -276,6 +283,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "拼音方案   --shuangpin NAME、--full、--ziranma\n"
                   "键盘布局   --keyboard-layout NAME 或 JSON 文件、--export-layout\n"
                   "切换到输入法时   强制中文、强制英文或恢复之前状态\n"
+                  "标点符号     简体中文、繁体中文或英文\n"
                   "启动英文   --english      关闭语言模型   --no-lm\n"
                   "模糊音     --fuzzy in/ing,an/ang；环境变量 SHOUZIBILU_FUZZY\n\n"
       stringByAppendingString:SZBInstaller.help];
@@ -319,6 +327,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   Select(_scheme, scheme);
   id activationMode = config[@"activation_mode"];
   Select(_activationMode, activationMode ? activationMode : @"chinese");
+  Select(_punct, [config[@"punct"] isKindOfClass:NSString.class] ? config[@"punct"] : @"zh");
   [self setLayout:config[@"keyboard_layout"]];
   id limit = config[@"max_candidates"];
   _limit.integerValue = [limit isKindOfClass:NSNumber.class] ? [limit integerValue] : 200;
@@ -429,6 +438,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   config[@"max_candidates"] = @(limit);
   config[@"candidate_columns"] = _columns.selectedItem.representedObject;
   config[@"activation_mode"] = _activationMode.selectedItem.representedObject;
+  id selectedPunct = _punct.selectedItem.representedObject;
+  config[@"punct"] = selectedPunct ? selectedPunct : @"zh";
   config[@"english"] = @(_english.state == NSControlStateValueOn);
   config[@"no_lm"] = @(_lm.state != NSControlStateValueOn);
   NSMutableArray* fuzzy = [NSMutableArray array];

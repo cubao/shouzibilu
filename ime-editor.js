@@ -507,7 +507,10 @@ function attach(textarea, opts) {
     if (edited) textarea.value = state.text;
     lastValue = val();
     textarea.setSelectionRange(state.start, state.end, state.backwards ? "backward" : "forward");
-    textarea.style.caretColor = (mode !== "INSERT" || cfg.touchCaret) ? "transparent" : "";
+    // The non-Vim editor is reported as EDIT by the C++ core but still uses
+    // the normal text caret. Only modal modes hide it for the custom caret.
+    const hideNativeCaret = cfg.vim && (mode !== "INSERT" || cfg.touchCaret);
+    textarea.style.caretColor = hideNativeCaret ? "transparent" : "";
     if (mode !== previous?.mode || state.english !== previous?.english || event.options) {
       cfg.onMode(mode, state.english);
       for (const f of modeListeners) f(mode, state.english);
