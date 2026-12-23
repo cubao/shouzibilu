@@ -4,7 +4,7 @@
 #include <cstring>
 #include <string>
 
-#include <nlohmann/json.hpp>
+#include "json_test.h"
 
 #include "test_framework.h"
 
@@ -35,7 +35,7 @@ TEST(engine, create_and_query_empty_without_dict) {
   std::string err;
   auto engine = naive_pinyin::Engine::CreateFromJson("{}", &err);
   ASSERT(engine != nullptr);
-  auto j = nlohmann::json::parse(engine->Query("nihao"));
+  auto j = test_json::Json::Parse(engine->Query("nihao"));
   ASSERT(j.contains("candidates"));
   ASSERT(j["candidates"].empty());
 }
@@ -55,7 +55,7 @@ TEST(engine, rejects_invalid_input_chars) {
 
 TEST(engine, query_returns_json_candidates) {
   std::unique_ptr<naive_pinyin::Engine> engine(NewEngineWithDict("{}"));
-  auto j = nlohmann::json::parse(engine->Query("nihaoshijie"));
+  auto j = test_json::Json::Parse(engine->Query("nihaoshijie"));
   ASSERT(!j["candidates"].empty());
   ASSERT_EQ(j["candidates"][0]["text"], "你好世界");
   ASSERT_EQ(j["candidates"][0]["consumed"], 11);
@@ -69,7 +69,7 @@ TEST(engine, user_words_boosted) {
   })", &err);
   ASSERT(engine != nullptr);
   ASSERT(engine->LoadDict(dict, std::strlen(dict)));
-  auto j = nlohmann::json::parse(engine->Query("nayige"));
+  auto j = test_json::Json::Parse(engine->Query("nayige"));
   ASSERT(!j["candidates"].empty());
   ASSERT_EQ(j["candidates"][0]["text"], "那一个");
 }
@@ -83,7 +83,7 @@ TEST(c_api, roundtrip) {
 
   const char* result = np_query(ctx, "nihao");
   ASSERT(result != nullptr);
-  auto j = nlohmann::json::parse(result);
+  auto j = test_json::Json::Parse(result);
   ASSERT_EQ(j["candidates"][0]["text"], "你好");
 
   np_destroy(ctx);
@@ -102,39 +102,39 @@ TEST(engine, segment_full_pinyin) {
   ASSERT(engine != nullptr);
 
   // DAG 全边界：wo|de|dao|dun 主路径外，da(6)、du(9) 等替代音节边也可达。
-  auto j = nlohmann::json::parse(engine->Segment("wodedaodun"));
+  auto j = test_json::Json::Parse(engine->Segment("wodedaodun"));
   ASSERT(j.contains("boundaries"));
   std::vector<int> b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 6, 7, 9, 10}));
 
   // 歧义切分 fan|gan 与 fang|an 两个边界都在；fa/ga 也是音节，2/5 可达。
-  j = nlohmann::json::parse(engine->Segment("fangan"));
+  j = test_json::Json::Parse(engine->Segment("fangan"));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 3, 4, 5, 6}));
 
   // 末尾半截音节不构成边，但末尾本身永远是一站。
-  j = nlohmann::json::parse(engine->Segment("woded"));
+  j = test_json::Json::Parse(engine->Segment("woded"));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 5}));
 
   // apostrophe 硬边界：xi'an， apostrophe 前是一站，不可跨越。
-  j = nlohmann::json::parse(engine->Segment("xi'an"));
+  j = test_json::Json::Parse(engine->Segment("xi'an"));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 5}));
 
   // 主切分路径：贪心最长边。
-  j = nlohmann::json::parse(engine->Segment("wodedaodun"));
+  j = test_json::Json::Parse(engine->Segment("wodedaodun"));
   b = j["path"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 7, 10}));
-  j = nlohmann::json::parse(engine->Segment("xi'an"));
+  j = test_json::Json::Parse(engine->Segment("xi'an"));
   b = j["path"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 3, 5}));  // apostrophe 自成一站
 
   // 空输入与非法输入。
-  j = nlohmann::json::parse(engine->Segment(""));
+  j = test_json::Json::Parse(engine->Segment(""));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0}));
-  j = nlohmann::json::parse(engine->Segment("Ni1"));
+  j = test_json::Json::Parse(engine->Segment("Ni1"));
   ASSERT(j.contains("error"));
 }
 
@@ -148,17 +148,17 @@ TEST(engine, segment_shuangpin) {
   ASSERT(engine != nullptr);
 
   // 恒 2 键一站。
-  auto j = nlohmann::json::parse(engine->Segment("wodedkdp"));
+  auto j = test_json::Json::Parse(engine->Segment("wodedkdp"));
   std::vector<int> b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 6, 8}));
 
   // 奇数长度：末尾仍是站。
-  j = nlohmann::json::parse(engine->Segment("woded"));
+  j = test_json::Json::Parse(engine->Segment("woded"));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 5}));
 
   // 未命中码表的位置无边（死路），末尾兜底。
-  j = nlohmann::json::parse(engine->Segment("wozzdp"));
+  j = test_json::Json::Parse(engine->Segment("wozzdp"));
   b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 6}));
 }
@@ -168,7 +168,7 @@ TEST(c_api, segment_roundtrip) {
   ASSERT(ctx != nullptr);
   const char* result = np_segment(ctx, "nihao");
   ASSERT(result != nullptr);
-  auto j = nlohmann::json::parse(result);
+  auto j = test_json::Json::Parse(result);
   std::vector<int> b = j["boundaries"].get<std::vector<int>>();
   ASSERT_EQ(b, (std::vector<int>{0, 2, 4, 5}));  // ni|hao 与 ni|ha|o 两条路径
   ASSERT(np_segment(nullptr, "x") == nullptr);

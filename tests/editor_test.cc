@@ -3,7 +3,7 @@
 
 #include <naive_pinyin/c_api.h>
 
-#include <nlohmann/json.hpp>
+#include "json_test.h"
 
 #include "test_framework.h"
 
@@ -367,21 +367,20 @@ TEST(editor, no_vim_and_dynamic_mapping) {
 }
 
 TEST(editor, wasm_bridge_uses_utf16_and_rebinds_engine) {
-  using nlohmann::json;
   void* e = np_editor_create();
   auto ctx = np_create("{}");
-  auto step = [&](const json& request) {
-    return json::parse(np_editor_step(e, ctx, request.dump().c_str()));
+  auto step = [&](const char* request) {
+    return test_json::Json::Parse(np_editor_step(e, ctx, request));
   };
-  step({{"text", "😀文😀文"}, {"start", 0}});
-  ASSERT(!step({{"key", "u"}}).contains("text"));
-  auto r = step({{"key", "v"}});
+  step(R"({"text":"😀文😀文","start":0})");
+  ASSERT(!step(R"({"key":"u"})").contains("text"));
+  auto r = step(R"({"key":"v"})");
   ASSERT_EQ(r["end"], 2);
-  ASSERT_EQ(step({{"key", "l"}})["end"], 3);
+  ASSERT_EQ(step(R"({"key":"l"})")["end"], 3);
   np_destroy(ctx);
   ctx = np_create("{}");
-  ASSERT_EQ(step({{"key", "*"}})["start"], 3);
-  ASSERT_EQ(step({{"key", "x"}})["text"], "😀文文");
+  ASSERT_EQ(step(R"({"key":"*"})")["start"], 3);
+  ASSERT_EQ(step(R"({"key":"x"})")["text"], "😀文文");
   ASSERT(np_editor_step(e, ctx, "bad") == nullptr);
   ASSERT(np_editor_step(e, nullptr, "{}") == nullptr);
   np_editor_destroy(e);
@@ -688,22 +687,20 @@ TEST(editor, block_edges_inside_a_tab_preserve_other_cells) {
 }
 
 TEST(editor, bridge_returns_per_row_utf16_ranges_and_settings) {
-  using nlohmann::json;
   auto editor = np_editor_create();
   auto ctx = np_create("{}");
-  auto step = [&](const json& request) {
-    return json::parse(np_editor_step(editor, ctx, request.dump().c_str()));
+  auto step = [&](const char* request) {
+    return test_json::Json::Parse(np_editor_step(editor, ctx, request));
   };
-  auto start = step({{"text", "😀A\n𠀀B\n中C"},
-                     {"start", 0},
-                     {"options", {{"lineNumbers", false}, {"expandTab", false}}}});
+  auto start = step(
+      R"({"text":"😀A\n𠀀B\n中C","start":0,"options":{"lineNumbers":false,"expandTab":false}})");
   ASSERT(!start["lineNumbers"].get<bool>() && !start["expandTab"].get<bool>());
-  step({{"key", "Ctrl+V"}});
-  step({{"key", "j"}});
-  auto state = step({{"key", "j"}});
+  step(R"({"key":"Ctrl+V"})");
+  step(R"({"key":"j"})");
+  auto state = step(R"({"key":"j"})");
   ASSERT_EQ(state["mode"], "VISUAL BLOCK");
-  ASSERT_EQ(state["ranges"], json::parse("[[0,2],[4,6],[8,9]]"));
-  ASSERT_EQ(step({{"key", "x"}})["text"], "A\nB\nC");
+  ASSERT_EQ(state["ranges"], test_json::Json::Parse("[[0,2],[4,6],[8,9]]"));
+  ASSERT_EQ(step(R"({"key":"x"})")["text"], "A\nB\nC");
   np_editor_destroy(editor);
   np_destroy(ctx);
 }

@@ -5,7 +5,7 @@
 #include <string>
 
 #include <naive_pinyin/c_api.h>
-#include <nlohmann/json.hpp>
+#include "json_test.h"
 
 #include "test_framework.h"
 
@@ -34,8 +34,8 @@ void* NewCtx() {
   return ctx;
 }
 
-nlohmann::json Query(void* ctx, const char* input) {
-  return nlohmann::json::parse(np_query(ctx, input));
+test_json::Json Query(void* ctx, const char* input) {
+  return test_json::Json::Parse(np_query(ctx, input));
 }
 
 }  // namespace
@@ -61,7 +61,7 @@ TEST(user_freq, dump_and_load_roundtrip) {
   uf.Commit("zhong", "重");
   std::string dump = uf.Dump();
 
-  auto j = nlohmann::json::parse(dump);
+  auto j = test_json::Json::Parse(dump);
   ASSERT_EQ(j.size(), 2u);
 
   UserFreq uf2;
