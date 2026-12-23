@@ -47,7 +47,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 | 退格 | 删除编码并中止当前学习会话 |
 | Shift 单击 | 切换中英文 |
 | Shift+字母 | 原文上屏已有输入，大写字母透给应用 |
-| 标点 `，。？！；：（）【】《》` | 组字时顶上屏候选，再插入中文标点 |
+| 标点 | 组字时顶上屏候选，再插入当前设置的标点风格。简体默认将 `$` 变为 `￥`、`^` 变为 `……`、`\` 变为 `、` |
 | Cmd/Ctrl/Opt 组合键 | 交给当前应用 |
 
 候选窗每页最多显示 4 行，默认每行 9 个候选。输入法会在连续分次上屏组成新词时学习 2–8 字词语，动态词和搜索不会改变词频。
@@ -63,6 +63,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
   "keyboard_layout": "dvorak-mod",
   "dictionary": "default",
   "activation_mode": "chinese",
+  "punct": "zh",
   "english": false,
   "no_lm": false,
   "max_candidates": 200,
@@ -73,6 +74,8 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 ```
 
 `activation_mode` 控制切换到手自笔录时的状态，可选 `chinese`、`english` 或 `previous`，默认是 `chinese`。
+
+`punct` 控制中文状态下的标点风格，可选 `zh`（简体中文，默认）、`tw`（繁体中文引号）或 `en`（英文 ASCII 符号）。设置窗口也可以切换这三项。
 
 设置窗口的「模糊音（逐项选择）」可以分别开启常用声母和韵母规则，其他规则可在
 同一行输入 `ian/iang,uan/uang`。规则也能直接编辑 `config.json` 的 `fuzzy` 数组，

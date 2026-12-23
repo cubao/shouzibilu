@@ -20,6 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 //                     {",check": "✅", ...}；eval:date/time/datetime/uuid
 //                     内置求值，其它 eval: 项忽略）。不存在时从 app 内
 //                     置默认表拷贝一份，方便用户手动改。
+//   punct            标点风格：zh（默认）、tw 或 en。
 @property(nonatomic, readonly) NSURL* supportDir;
 @property(nonatomic, readonly) SZBKeyboard* keyboard;
 // Increments whenever the loaded configuration, dictionary, or user

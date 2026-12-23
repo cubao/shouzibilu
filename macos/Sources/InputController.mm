@@ -24,27 +24,28 @@
 #import "Engine.h"
 #import "Keyboard.h"
 
+#include "punctuation.h"
+
 // 虚拟键码 kVK_* 来自 HIToolbox/Events.h（已由 InputMethodKit 头引入）。
 
 static const NSInteger kVisibleRows = 4;  // 候选窗可见行数
 
-// 中文标点映射（web 版 PUNCT 表的 macOS 简化版）。
-static NSString* MapPunct(unichar ch) {
-  switch (ch) {
-    case ',': return @"，";
-    case '.': return @"。";
-    case '?': return @"？";
-    case '!': return @"！";
-    case ';': return @"；";
-    case ':': return @"：";
-    case '(': return @"（";
-    case ')': return @"）";
-    case '[': return @"【";
-    case ']': return @"】";
-    case '<': return @"《";
-    case '>': return @"》";
-    default: return nil;
-  }
+// Keep letters, digits and whitespace on the host's normal path. Every other
+// printable US-keyboard symbol is handled by the shared mapping table.
+static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* doubleOpen) {
+  if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+      (ch >= '0' && ch <= '9') || ch == ' ') return nil;
+  if (!((ch >= '!' && ch <= '/') || (ch >= ':' && ch <= '@') ||
+        (ch >= '[' && ch <= '`') || (ch >= '{' && ch <= '~')))
+    return nil;
+  bool single = *singleOpen;
+  bool doubleQuote = *doubleOpen;
+  const char* styleUtf8 = style ? style.UTF8String : "zh";
+  std::string value = szvim::Encode(
+      szvim::PunctuationFor(ch, styleUtf8, single, doubleQuote));
+  *singleOpen = single;
+  *doubleOpen = doubleQuote;
+  return [NSString stringWithUTF8String:value.c_str()];
 }
 
 @implementation SZBInputSession {
@@ -59,6 +60,8 @@ static NSString* MapPunct(unichar ch) {
   NSArray<NSNumber*>* _boundaries; // 音节边界（caret 左右移动的站位）
   BOOL _dynamicMode;               // buffer 以 , 开头：动态词模式
   BOOL _shiftAlone;                // shift 按下后未组合其它键
+  BOOL _singleOpen;
+  BOOL _doubleOpen;
   // 学习会话（同 web 版 sessionAccum/finishSession）：连续分次上屏
   // 拼出的 2-8 字串，在组字清空时整体学习为新词。
   NSMutableArray<NSString*>* _sessionKeys;
@@ -74,6 +77,8 @@ static NSString* MapPunct(unichar ch) {
 - (instancetype)initWithApp:(SZBAppDelegate*)app {
   if ((self = [super init])) {
     _app = app;
+    _singleOpen = YES;
+    _doubleOpen = YES;
     _buffer = [NSMutableString string];
     _candidateData = @[];
     _candidateCache = [[NSCache alloc] init];
@@ -188,7 +193,8 @@ static NSString* MapPunct(unichar ch) {
       [self updateComposition:client];
       return YES;
     }
-    NSString* punct = MapPunct(ch);
+    NSString* punct = MapPunct(ch, self.engine.configuration[@"punct"], &_singleOpen,
+                               &_doubleOpen);
     if (punct) {
       [client insertText:punct replacementRange:NSMakeRange(NSNotFound, 0)];
       return YES;
@@ -274,7 +280,8 @@ static NSString* MapPunct(unichar ch) {
     return YES;
   }
   // 可映射标点：顶上屏高亮行首列/原文，再插中文标点
-  NSString* punct = MapPunct(ch);
+  NSString* punct = MapPunct(ch, self.engine.configuration[@"punct"], &_singleOpen,
+                             &_doubleOpen);
   if (punct) {
     if (_dynamicMode) {
       [self commitDynamicFallback:client];

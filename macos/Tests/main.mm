@@ -110,6 +110,29 @@ TEST(macos, regular_input_still_composes_and_switches_language) {
   ASSERT(app.asciiMode);
 }
 
+TEST(macos, punctuation_style_maps_symbols_and_traditional_quotes) {
+  NSURL* config = [gSupportDir URLByAppendingPathComponent:@"config.json"];
+  NSData* zh = [@"{\"punct\":\"zh\"}" dataUsingEncoding:NSUTF8StringEncoding];
+  ASSERT([zh writeToURL:config options:NSDataWritingAtomic error:nil]);
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  auto input = [[SZBTestInput alloc] initWithApp:app];
+  auto client = [[SZBTestClient alloc] init];
+  ASSERT([input handleEvent:Key(0, @"$") client:client]);
+  ASSERT([input handleEvent:Key(0, @"^") client:client]);
+  ASSERT([input handleEvent:Key(0, @"\\") client:client]);
+  ASSERT([client.view.string isEqual:@"￥……、"]);
+
+  NSData* tw = [@"{\"punct\":\"tw\"}" dataUsingEncoding:NSUTF8StringEncoding];
+  ASSERT([tw writeToURL:config options:NSDataWritingAtomic error:nil]);
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  input = [[SZBTestInput alloc] initWithApp:app];
+  client = [[SZBTestClient alloc] init];
+  ASSERT([input handleEvent:Key(0, @"\"") client:client]);
+  ASSERT([client.view.string isEqual:@"「"]);
+  [[NSFileManager defaultManager] removeItemAtURL:config error:nil];
+}
+
 TEST(macos, fuzzy_rules_from_config_reach_input_engine) {
   NSData* data = [@"{\"fuzzy\":[[\"z\",\"zh\"]]}"
       dataUsingEncoding:NSUTF8StringEncoding];

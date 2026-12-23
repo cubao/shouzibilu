@@ -66,7 +66,11 @@ void ApplyOptions(Editor& editor, const yyjson_val* value) {
   if (!yyjson_is_obj(value)) throw std::invalid_argument("options must be an object");
   auto options = editor.options();
   options.vim = BoolValue(Field(value, "vim"), options.vim, "vim");
-  if (const auto* punct = Field(value, "punct")) options.punct = StringValue(punct, "punct");
+  // `punctStyle` is the public browser/npm spelling. `punct` remains accepted
+  // for the native bridge and older callers.
+  const auto* punct = Field(value, "punctStyle");
+  if (!punct) punct = Field(value, "punct");
+  if (punct) options.punct = StringValue(punct, "punctStyle");
   if (const auto* paging = Field(value, "pagingKeys")) {
     options.paging = yyjson_is_null(paging) ? "" : StringValue(paging, "pagingKeys");
   }

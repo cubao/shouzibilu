@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "editor.h"
+#include "punctuation.h"
 
 namespace szvim {
 void Editor::CancelComposition() {
@@ -85,20 +86,8 @@ void Editor::Choose(size_t index, Engine& engine) {
 }
 
 Text Editor::Punctuation(char32_t ch) {
-  if (english_ || options_.punct == "en") return Text(1, ch);
-  if (ch == '\'' || ch == '"') {
-    bool& opening = ch == '\'' ? single_open_ : double_open_;
-    View pair =
-        options_.punct == "tw" ? (ch == '\'' ? U"『』" : U"「」") : (ch == '\'' ? U"‘’" : U"“”");
-    opening = !opening;
-    return Text(1, pair[opening]);
-  }
-  if (ch == '^') return U"……";
-  if (ch == '_') return U"——";
-  constexpr View keys = U",.<>?!;:()[]{}\\|~\x60";
-  constexpr View mapped = U"，。《》？！；：（）【】｛｝、｜～·";
-  auto i = keys.find(ch);
-  return Text(1, i == View::npos ? ch : mapped[i]);
+  if (english_) return Text(1, ch);
+  return PunctuationFor(ch, options_.punct, single_open_, double_open_);
 }
 
 void Editor::InputKey(const std::string& key, Engine& engine) {
