@@ -1,9 +1,10 @@
 #include "user_freq.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 
-#include <nlohmann/json.hpp>
+#include <yyjson.h>
 
 namespace naive_pinyin {
 
@@ -37,16 +38,23 @@ void UserFreq::Load(const std::vector<UserFreqEntry>& entries) {
 }
 
 std::string UserFreq::Dump() const {
-  nlohmann::json out = nlohmann::json::array();
+  yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+  yyjson_mut_val* out = yyjson_mut_arr(doc);
+  yyjson_mut_doc_set_root(doc, out);
   for (const auto& [encoded, count] : counts_) {
     size_t tab = encoded.find('\t');
-    out.push_back({
-        {"pinyin", encoded.substr(0, tab)},
-        {"word", encoded.substr(tab + 1)},
-        {"count", count},
-    });
+    yyjson_mut_val* entry = yyjson_mut_arr_add_obj(doc, out);
+    yyjson_mut_obj_add_strncpy(doc, entry, "pinyin", encoded.data(), tab);
+    yyjson_mut_obj_add_strncpy(doc, entry, "word", encoded.data() + tab + 1,
+                               encoded.size() - tab - 1);
+    yyjson_mut_obj_add_int(doc, entry, "count", count);
   }
-  return out.dump();
+  size_t length = 0;
+  char* data = yyjson_mut_write(doc, YYJSON_WRITE_NOFLAG, &length);
+  std::string result = data ? std::string(data, length) : "[]";
+  std::free(data);
+  yyjson_mut_doc_free(doc);
+  return result;
 }
 
 }  // namespace naive_pinyin

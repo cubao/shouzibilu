@@ -100,6 +100,14 @@ with tempfile.TemporaryDirectory() as tmp:
     for option in [*names, *schemes, "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_KEYBOARDLAYOUT", "--novim"]:
         assert option in help_text, option
     assert "--fuzzy" in help_text and "SHOUZIBILU_FUZZY" in help_text
+    # An external complete dictionary is accepted directly and leaves a local
+    # binary cache for the next launch.
+    custom_dict = Path("mini.dict.txt")
+    custom_dict.write_text("de\t得:900\n", encoding="utf-8")
+    path.write_bytes(b"")
+    edit(["--dict", custom_dict, path], b"ide \x1b:wq\r")
+    assert path.read_text() == "得"
+    assert custom_dict.with_name(custom_dict.name + ".npdict").exists()
     assert "fuzzy pairs" in cli("--fuzzy", "bad", success=False)
     os.environ["SHOUZIBILU_FUZZY"] = "in/ing,an/ang"
     assert "--fuzzy" in cli("--help")

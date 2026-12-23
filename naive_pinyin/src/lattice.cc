@@ -6,8 +6,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
+#include <ankerl/unordered_dense.h>
 #include <utility>
 
 // 与 WASM 一样分别舍入乘法和加法。原生 FMA 的末位差会打破同分路径
@@ -181,7 +180,7 @@ std::vector<ChosenSegmentation> EnumerateSegmentations(const Segmentation& seg,
                      return a.rank() < b.rank();
                    });
   std::vector<ChosenSegmentation> deduped;
-  std::unordered_set<std::string> seen;
+  ankerl::unordered_dense::set<std::string> seen;
   for (auto& c : out) {
     if (seen.insert(c.signature()).second) deduped.push_back(std::move(c));
   }
@@ -193,7 +192,7 @@ std::vector<ChosenSegmentation> EnumerateSegmentations(const Segmentation& seg,
 std::vector<std::vector<WordEdge>> AlignEdgesToSegmentation(
     const std::vector<std::vector<WordEdge>>& edges,
     const ChosenSegmentation& chosen) {
-  std::unordered_map<int, int> pos_index;
+  ankerl::unordered_dense::map<int, int> pos_index;
   for (int k = 0; k < static_cast<int>(chosen.step_from.size()); ++k) {
     pos_index.emplace(chosen.step_from[k], k);  // 同起点取首步
   }
@@ -393,7 +392,7 @@ std::vector<MatchCandidate> DecodeOnSteps(
   //（decode.rs：解出比展示更多的路径）。
   const size_t kExtract = std::max<size_t>(opts.nbest, 12);
   std::vector<MatchCandidate> paths;
-  std::unordered_set<std::string> seen;
+  ankerl::unordered_dense::set<std::string> seen;
   for (int h_idx : final_beam) {
     if (paths.size() >= kExtract) break;
     MatchCandidate cand;
@@ -497,7 +496,7 @@ std::vector<MatchCandidate> LatticeDecode(
                      if (a.priority != b.priority) return a.priority < b.priority;
                      return a.cand.score > b.cand.score;
                    });
-  std::unordered_set<std::string> seen;
+  ankerl::unordered_dense::set<std::string> seen;
   std::vector<char> taken(ranked.size(), 0);
   // 第一遍：主切分按分取满份额；第二遍：备选先递补（fang|an 的方案
   // 必须排在主切分剩余变体之前），最后主切分填满。

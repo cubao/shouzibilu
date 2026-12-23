@@ -195,7 +195,7 @@ Normal 下输入命令后按回车。网页也可以点工具栏的「行号」�
 
 ## macOS 系统输入法
 
-常规模式直接在当前应用输入。设置里可以调整拼音方案、键盘布局、启动语言、语言模型、动态词和候选布局。
+常规模式直接在当前应用输入。设置里可以调整拼音方案、键盘布局、码表、启动语言、语言模型、动态词和候选布局。
 「输入 → 每行候选」控制常规输入每行显示的数量，可选 1–10 个，默认 9 个。长文本可以使用当前应用自己的编辑功能，或运行独立的 `szvim`。
 
 ```sh
@@ -296,6 +296,9 @@ make vim-dist             # 把单文件程序及许可打包到 dist/
 make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
 ./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
+
+# szvim 运行时选择一份完整码表，首次加载后会自动生成 .npdict 缓存
+szvim --dict ./my.dict.txt notes.txt
 
 make layouts              # 修改 ime-editor.js 布局后，同步终端和 macOS 用的键位表
 make ziranma              # 从 C++ 双拼定义更新兼容用自然码 JSON

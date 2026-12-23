@@ -32,6 +32,7 @@ void Help() {
   --novim                    ordinary editor mode without Vim commands
   --english                 start Insert in English
   --no-lm                   disable the bigram language model
+  --dict PATH               use an external complete dictionary, with an automatic cache
   --fuzzy PAIRS              enable pairs such as in/ing,an/ang (repeatable)
   --no-fuzzy                 disable all fuzzy pairs
   -h, --help                show this help
@@ -112,7 +113,7 @@ std::vector<std::pair<std::string, std::string>> ParseFuzzy(
 
 int Start(int argc, char** argv) {
   bool english = false, vim = true, lm = true, flags = true;
-  std::string path, output;
+  std::string path, output, dictionary;
   auto scheme = Default("SHOUZIBILU_SHUANGPIN", "full");
   auto layout = Default("SHOUZIBILU_KEYBOARDLAYOUT", "qwerty");
   const std::string fuzzy_env = Default("SHOUZIBILU_FUZZY", "");
@@ -143,6 +144,8 @@ int Start(int argc, char** argv) {
       vim = false;
     else if (arg == "--no-lm")
       lm = false;
+    else if (option == "--dict" || option == "--dictionary")
+      dictionary = value();
     else if (arg == "--no-fuzzy") {
       fuzzy.clear();
       fuzzy_set = true;
@@ -184,7 +187,7 @@ int Start(int argc, char** argv) {
   config.fuzzy = std::move(fuzzy);
   if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
     throw std::invalid_argument("an interactive terminal is required");
-  auto engine = szvim::BundledEngine(std::move(config), lm);
+  auto engine = szvim::BundledEngine(std::move(config), lm, dictionary);
   return szvim::Run(path, *engine, keys, english, vim);
 }
 }  // namespace

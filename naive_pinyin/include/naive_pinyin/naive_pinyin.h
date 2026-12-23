@@ -32,6 +32,11 @@ class Engine {
   // 从内存缓冲区加载紧凑文本格式词典。失败返回 false。
   virtual bool LoadDict(const char* data, size_t size) = 0;
 
+  // 从文件加载紧凑文本词典，必要时使用内部二进制缓存。cache_path
+  // 为空时不写缓存。词典会追加到当前引擎，和 LoadDict 一致。
+  virtual bool LoadDictFile(const std::string& path,
+                            const std::string& cache_path = {}) = 0;
+
   // 查询输入字母串的候选，返回 JSON 数组字符串。
   // 例如 [{"text":"你好","weight":100.0,"consumed":5}, ...]
   // 输入含非法字符时返回带 "error" 字段的 JSON 对象。

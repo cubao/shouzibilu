@@ -1,10 +1,11 @@
 #include <naive_pinyin/c_api.h>
 
+#include <cstdlib>
 #include <string>
 
 #include <naive_pinyin/naive_pinyin.h>
 
-#include <nlohmann/json.hpp>
+#include <yyjson.h>
 
 #include "engine.h"
 #include "shuangpin.h"
@@ -14,16 +15,31 @@ using naive_pinyin::EngineImpl;
 
 const char* np_shuangpin_schemes() {
   static const std::string json = [] {
-    auto list = nlohmann::json::array();
+    yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* list = yyjson_mut_arr(doc);
+    yyjson_mut_doc_set_root(doc, list);
     for (const auto& s : naive_pinyin::ShuangpinSchemes()) {
-      nlohmann::json entry{{"name", s.name}, {"label", s.label}};
+      yyjson_mut_val* entry = yyjson_mut_arr_add_obj(doc, list);
+      yyjson_mut_obj_add_str(doc, entry, "name", s.name.c_str());
+      yyjson_mut_obj_add_str(doc, entry, "label", s.label.c_str());
+      yyjson_mut_val* initials = yyjson_mut_obj_add_obj(doc, entry, "initials");
       for (const auto& [initial, key] : s.initials)
-        entry["initials"][std::string(1, key)] = initial;
+        yyjson_mut_obj_add_str(doc, initials, std::string(1, key).c_str(), initial.c_str());
+      yyjson_mut_val* finals = yyjson_mut_obj_add_obj(doc, entry, "finals");
       for (const auto& [final, key] : s.finals)
-        entry["finals"][std::string(1, key)].push_back(final);
-      list.push_back(std::move(entry));
+      {
+        std::string key_name(1, key);
+        yyjson_mut_val* values = yyjson_mut_obj_get(finals, key_name.c_str());
+        if (!values) values = yyjson_mut_obj_add_arr(doc, finals, key_name.c_str());
+        yyjson_mut_arr_add_str(doc, values, final.c_str());
+      }
     }
-    return list.dump();
+    size_t length = 0;
+    char* data = yyjson_mut_write(doc, YYJSON_WRITE_NOFLAG, &length);
+    std::string result = data ? std::string(data, length) : "[]";
+    std::free(data);
+    yyjson_mut_doc_free(doc);
+    return result;
   }();
   return json.c_str();
 }

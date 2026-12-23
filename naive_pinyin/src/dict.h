@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -26,8 +27,16 @@ class Dict {
 
   bool Load(const char* data, size_t size);
 
+  // Load the compact, versioned binary form emitted by SerializeBinary.
+  // Binary data is appended to the current trie, matching Load's semantics.
+  bool LoadBinary(const char* data, size_t size);
+
+  // Serialize the current trie into a compact, self-contained cache file.
+  std::string SerializeBinary(uint64_t source_fingerprint = 0) const;
+
   // 添加/更新一个词条（用户自定义词）。key 为空格分隔音节串。
-  void AddEntry(const std::string& key, const std::string& word, int score);
+  void AddEntry(const std::string& key, const std::string& word, int score,
+                bool sentence_excluded = false);
 
   // 是否已存在该 (key, word) 词条。
   bool HasEntry(const std::string& key, const std::string& word) const;

@@ -25,6 +25,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 设置窗口包含输入、工具和帮助三页。
 
 - 输入页可以选择全拼或双拼、键盘布局、候选数量上限、每行候选数、切换到输入法时的中英文状态、启动时英文、语言模型和动态词。
+- 输入法菜单和设置工具页可以选择 `dictionaries/` 目录中的完整码表。默认项使用应用内置码表，导入的文本码表会自动生成 `.npdict` 缓存。
 - 工具页可以查询候选、管理输入源、打开配置目录。
 - 帮助页列出常用按键和命令行选项。
 
@@ -60,6 +61,7 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 {
   "shuangpin": "xiaohe",
   "keyboard_layout": "dvorak-mod",
+  "dictionary": "default",
   "activation_mode": "chinese",
   "english": false,
   "no_lm": false,
@@ -76,7 +78,9 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 同一行输入 `ian/iang,uan/uang`。规则也能直接编辑 `config.json` 的 `fuzzy` 数组，
 每项是 `["from", "to"]`。输入规则对称生效。
 
-`bigram.bin` 可以覆盖内置语言模型，`*.dict.txt` 可以追加用户词表，`user_freq.json` 保存调频和自造词。输入法菜单中的「重新加载词库与配置」会重新读取这些文件。
+`dictionary` 为 `default` 时使用内置码表。将完整码表放入 `dictionaries/` 后，可以在输入法菜单的「码表」子菜单或设置窗口选择它。完整码表会替换内置码表。
+根目录的 `*.dict.txt` 仍然只在默认码表模式下作为附加词表加载。`bigram.bin` 可以覆盖内置语言模型，`user_freq.json` 保存调频和自造词。
+文本码表首次加载后会在旁边生成 `.npdict` 缓存。输入法菜单中的「重新加载词库与配置」会重新读取这些文件。
 
 ## 验证
 

@@ -3,8 +3,9 @@
 #pragma once
 
 #include <string>
-#include <unordered_map>
 #include <vector>
+
+#include <ankerl/unordered_dense.h>
 
 namespace naive_pinyin {
 
@@ -43,7 +44,7 @@ class UserFreq {
  private:
   UserBoostParams params_;
   // 编码为 key + "\t" + word（两者都不含制表符）。
-  std::unordered_map<std::string, int> counts_;
+  ankerl::unordered_dense::map<std::string, int> counts_;
 };
 
 }  // namespace naive_pinyin
