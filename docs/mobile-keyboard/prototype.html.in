@@ -1,0 +1,1209 @@
+<!doctype html>
+<!-- 手自笔录 | GPL-3.0-only | 交互原型，不存储数据。?variant=A/B/C 比较三种放大镜。 -->
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>手自笔录 · 四向滑键原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    :root {
+      --ink: #1b3438;
+      --jade: #006d61;
+      --mist: #d8ede6;
+      --paper: #fffef9;
+      --gap: clamp(3px, 1vw, 5px);
+      --rail: clamp(34px, 10.4vw, 49px);
+      --half: clamp(36px, 5.6dvh, 49px);
+      --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    }
+    body {
+      margin: 0;
+      background: #e5ebe8;
+      color: var(--ink);
+      font:
+        15px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        "Microsoft Yahei",
+        sans-serif;
+      overscroll-behavior: none;
+    }
+    main {
+      width: min(100%, 480px);
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      margin: auto;
+      background: var(--paper);
+      padding-top: env(safe-area-inset-top);
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 0 40px #24394211;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 0;
+      appearance: none;
+      background: none;
+      touch-action: manipulation;
+      padding: 0;
+    }
+    header,
+    .line,
+    footer,
+    nav,
+    .exercise {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    header {
+      padding: 12px 16px;
+      border-bottom: 1px solid #dde4dd;
+    }
+    header svg {
+      flex: none;
+    }
+    h1 {
+      font-size: 17px;
+      letter-spacing: 0.08em;
+      margin: 0;
+      font-weight: 650;
+    }
+    #help {
+      width: 32px;
+      height: 32px;
+      border: 1px solid #cdd9d6;
+      border-radius: 50%;
+      font-size: 17px;
+    }
+    #picker {
+      margin-left: auto;
+      color: var(--jade);
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      position: relative;
+    }
+    select {
+      width: 100%;
+      padding: 7px 17px 7px 5px;
+      text-align: right;
+    }
+    #picker:after {
+      content: "⌄";
+      pointer-events: none;
+      position: absolute;
+      right: 2px;
+      top: 3px;
+    }
+    .ime-wrap,
+    #editor {
+      flex: 1;
+      min-height: 0;
+    }
+    #editor {
+      display: block;
+      height: 100%;
+      border: 0;
+      outline: 0;
+      resize: none;
+      color: var(--ink);
+      background: var(--paper);
+      font: 19px/1.85 var(--mono);
+      padding: 15px 19px;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    #editor::placeholder {
+      color: #99aaa6;
+    }
+    .ime-popup {
+      border: 1px solid #cadad4 !important;
+      box-shadow: 0 5px 14px #18393616 !important;
+      border-radius: 10px !important;
+    }
+    .ime-cand {
+      padding: 4px 2px;
+    }
+    .ime-cand:first-child {
+      color: var(--jade);
+      font-weight: 600;
+    }
+    .line {
+      height: 38px;
+      padding: 0 12px;
+      font-size: 13px;
+    }
+    #mode {
+      background: var(--mist);
+      color: var(--jade);
+      font: 600 12px/22px var(--mono);
+      padding: 0 7px;
+      border-radius: 5px;
+      letter-spacing: 0.02em;
+    }
+    #mode.normal {
+      background: #303f52;
+      color: white;
+    }
+    #feedback {
+      color: #526966;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    #trail {
+      margin-left: auto;
+      color: var(--jade);
+      font: 600 14px var(--mono);
+      white-space: pre;
+    }
+    .exercise {
+      border-top: 1px solid #d9e3dd;
+      background: #f3f6f1;
+      min-height: 53px;
+      padding: 6px 11px;
+      font-size: 14px;
+      gap: 6px;
+    }
+    .exercise b {
+      font-weight: 550;
+      white-space: nowrap;
+    }
+    #steps {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    #steps span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      border: 1px solid #c7d2cb;
+      min-width: 0;
+      height: 31px;
+      padding: 0 5px;
+      border-radius: 7px;
+      font: 600 clamp(13px, 3.9vw, 16px) var(--mono);
+    }
+    #steps span.next {
+      color: #fff;
+      background: var(--jade);
+      border-color: var(--jade);
+    }
+    #steps span.done {
+      color: var(--jade);
+      background: var(--mist);
+      border-color: transparent;
+    }
+    #lesson {
+      white-space: nowrap;
+      color: var(--jade);
+      margin-left: auto;
+      font-size: 13px;
+      padding: 8px 2px;
+    }
+    .vkb-panel,
+    .exercise,
+    header,
+    footer,
+    .line {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      flex: none;
+    }
+    .vkb-panel {
+      display: grid;
+      grid-template-columns: var(--rail) repeat(6, minmax(0, 1fr)) var(--rail);
+      grid-template-rows: repeat(4, var(--half)) calc(var(--half) + 2px);
+      gap: var(--gap);
+      padding: 7px 5px 8px;
+      background: #c6d1d1;
+      touch-action: none;
+    }
+    .vkb-panel button {
+      background: #e1e8e8;
+      box-shadow: 0 1.5px #91a3a4;
+      border-radius: 8px;
+      touch-action: none;
+      font-size: clamp(12px, 3.5vw, 16px);
+      position: relative;
+      min-width: 0;
+    }
+    .vkb-panel button:active,
+    .vkb-panel button.on {
+      background: var(--jade);
+      color: white;
+    }
+    .vkb-panel .quad,
+    .glass {
+      display: grid;
+      grid-template: 1fr 1fr / 1fr 1fr;
+      align-items: stretch;
+      background: #fff;
+      position: relative;
+    }
+    .vkb-panel .quad {
+      grid-row: span 2;
+      touch-action: none;
+      padding: 2px;
+      cursor: crosshair;
+    }
+    .quad:after,
+    .glass:after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: #bdcccb;
+      pointer-events: none;
+    }
+    .quad i,
+    .glass i {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      font: 550 clamp(16px, 4.6vw, 21px) / 1 var(--mono);
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    .quad.digits i:nth-child(-n + 2) {
+      font-size: clamp(13px, 3.8vw, 17px);
+      color: #647c80;
+    }
+    .vkb-panel .quad:active,
+    .vkb-panel .quad.open {
+      background: #f4fffa;
+      color: var(--ink);
+      box-shadow: inset 0 0 0 2px var(--jade);
+    }
+    .quad i.target {
+      background: var(--mist);
+      color: var(--jade);
+    }
+    .quad i.hit,
+    .glass i.hit {
+      background: var(--jade);
+      color: white !important;
+    }
+    .vkb-panel .big {
+      font-size: 20px;
+    }
+    .vkb-panel .esc {
+      color: #975129;
+      background: #ffead4;
+      font: 600 13px var(--mono);
+    }
+    #bottom {
+      grid-row: 5;
+      grid-column: 1/6;
+      display: grid;
+      grid-template-columns: 1fr 0.9fr 0.9fr 1.7fr 0.9fr;
+      gap: var(--gap);
+    }
+    .vkb-panel .arrow {
+      background: #cce6e0;
+      color: #075b50;
+      display: grid;
+      place-items: center;
+    }
+    .arrow svg {
+      width: 23px;
+      height: 23px;
+      pointer-events: none;
+    }
+    .vkb-panel .arrow.on {
+      background: #006d61;
+      color: white;
+      box-shadow: inset 0 2px 3px #00352a77;
+    }
+    .vkb-panel .punct i {
+      font-size: 19px;
+      color: var(--ink);
+    }
+    .vkb-panel .punct {
+      background: #f7fbfa;
+    }
+    #bottom .space {
+      background: #fff;
+      font-size: 14px;
+      letter-spacing: 0.2em;
+    }
+    #bottom .space:active {
+      background: var(--jade);
+    }
+    #bottom .space.target {
+      background: var(--mist);
+      color: var(--jade);
+    }
+    footer {
+      background: #c6d1d1;
+      justify-content: center;
+      padding: 2px 0 calc(6px + env(safe-area-inset-bottom));
+    }
+    nav {
+      background: #244043;
+      border-radius: 28px;
+      color: white;
+      font-size: 13px;
+      box-shadow: 0 2px 4px #23353826;
+      gap: 0;
+    }
+    nav button {
+      height: 34px;
+      width: 42px;
+      font-size: 18px;
+    }
+    nav span {
+      min-width: 104px;
+      text-align: center;
+    }
+    #lens {
+      position: fixed;
+      z-index: 10010;
+      pointer-events: none;
+      color: var(--ink);
+      padding: 6px;
+      border-radius: 17px;
+      border: 1px solid #234f4d24;
+      background: #fff;
+      box-shadow:
+        0 6px 24px #0c343533,
+        0 1px 3px #0c34351a;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .glass {
+      width: 134px;
+      height: 120px;
+      gap: 3px;
+    }
+    .glass i {
+      font: 600 28px/1 var(--mono);
+      background: #edf3f0;
+      border-radius: 11px;
+    }
+    .glass small {
+      font:
+        500 13px/1.25 -apple-system,
+        sans-serif;
+      margin-top: 3px;
+      opacity: 0.85;
+    }
+    .glass:after {
+      width: 8px;
+      height: 8px;
+      border: 2px solid white;
+      background: #819e99;
+    }
+    .glass u {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      left: 50%;
+      height: 10px;
+      width: 10px;
+      border-radius: 50%;
+      background: #ffb059;
+      border: 2px solid white;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #lens.B {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+    }
+    .B .glass {
+      width: 39%;
+      height: 102px;
+    }
+    .B .glass i {
+      font-size: 23px;
+    }
+    .B .glass small {
+      display: none;
+    }
+    #detail {
+      text-align: center;
+      flex: 1;
+      min-width: 0;
+    }
+    #detail b {
+      display: block;
+      font: 600 40px/1.3 var(--mono);
+      color: var(--jade);
+    }
+    #lens.C {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 4px;
+      padding: 7px;
+    }
+    .C .glass {
+      width: 43%;
+      height: 112px;
+    }
+    .C .near {
+      width: 26%;
+      height: 83px;
+      opacity: 0.65;
+    }
+    .near i {
+      font-size: 18px;
+    }
+    .near small,
+    .near u {
+      display: none;
+    }
+    dialog {
+      color: inherit;
+      width: min(92%, 426px);
+      background: var(--paper);
+      border: none;
+      border-radius: 18px;
+      padding: 20px;
+      max-height: 84dvh;
+      line-height: 1.7;
+    }
+    dialog::backdrop {
+      background: #132c2f66;
+    }
+    dialog h2 {
+      font-size: 19px;
+      margin: 0 0 8px;
+    }
+    dialog p {
+      margin: 10px 0;
+    }
+    dialog button {
+      display: block;
+      background: var(--jade);
+      color: white;
+      width: 100%;
+      padding: 10px;
+      border-radius: 10px;
+      margin-top: 14px;
+    }
+    pre {
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    summary {
+      font-size: 13px;
+      cursor: pointer;
+    }
+    @media (max-width: 355px) {
+      .exercise {
+        font-size: 13px;
+        gap: 3px;
+        padding: 5px 7px;
+      }
+      #steps span {
+        font-size: 13px;
+        min-width: 0;
+        padding: 0 4px;
+      }
+      .vkb-panel {
+        padding-inline: 3px;
+      }
+      .vkb-panel button {
+        border-radius: 6px;
+      }
+      .line {
+        gap: 5px;
+        font-size: 12px;
+      }
+      #trail {
+        font-size: 12px;
+      }
+    }
+    @media (max-height: 630px) {
+      header {
+        padding: 4px 12px;
+      }
+      .line {
+        height: 29px;
+      }
+      .exercise {
+        min-height: 40px;
+        padding-block: 2px;
+      }
+      #editor {
+        font-size: 17px;
+        padding: 6px 12px;
+      }
+      footer {
+        padding-block: 1px env(safe-area-inset-bottom);
+      }
+    }
+    @media (max-height: 455px) {
+      header,
+      .exercise {
+        display: none;
+      }
+      main {
+        max-width: 550px;
+      }
+      :root {
+        --half: 32px;
+      }
+      footer {
+        position: fixed;
+        top: 1px;
+        right: 1px;
+        z-index: 5;
+        height: 34px;
+        background: none;
+      }
+      nav button {
+        width: 28px;
+      }
+      .vkb-panel {
+        padding-block: 3px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <svg viewBox="0 0 32 32" width="28" height="28" fill="#006d61" aria-hidden="true">
+        <rect x="1" y="1" width="14" height="14" rx="4" />
+        <rect x="17" y="1" width="14" height="14" rx="4" fill="#aec9be" />
+        <rect x="1" y="17" width="14" height="14" rx="4" fill="#aec9be" />
+        <rect x="17" y="17" width="14" height="14" rx="4" />
+        <path d="M5 11V5h6M5 5l6 6" stroke="white" stroke-width="1.6" />
+      </svg>
+      <h1>手自笔录</h1>
+      <label id="picker"><select id="scheme" aria-label="双拼方案"></select></label>
+      <button id="help" aria-label="手势说明">?</button>
+    </header>
+    <textarea
+      id="editor"
+      readonly
+      spellcheck="false"
+      inputmode="none"
+      aria-label="试写区"
+      placeholder="在这里试写…"
+    ></textarea>
+    <div class="line">
+      <span id="mode">…</span><span id="feedback">载入试写词典…</span><span id="trail"></span>
+    </div>
+    <div class="exercise">
+      <b id="task"></b>
+      <div id="steps"></div>
+      <button id="lesson">换词</button>
+    </div>
+    <section class="vkb-panel" id="deck" aria-label="四向滑键"></section>
+    <footer>
+      <nav aria-label="切换放大镜">
+        <button id="prev" aria-label="上一个">‹</button><span id="variant"></span
+        ><button id="next" aria-label="下一个">›</button>
+      </nav>
+    </footer>
+  </main>
+  <div id="lens" hidden></div>
+  <dialog id="info">
+    <h2>四向滑键 · 试用原型</h2>
+    <p>
+      每个四角键含四个字符。按住任意位置看放大镜，向四角之一短滑，松手输入。回到落指处再松手就取消。按住后跨到别组也不会换组。
+    </p>
+    <p>
+      可跟着浅绿色提示练习，自由输入也可以。点候选或按空格选首项。按 Esc 先清拼音，再按回到
+      Normal。滑出小写 i 继续写。右下角的方向键点一次移动一步，按住 350
+      毫秒后连发，松开或移出按键即停。下方深色栏切换放大镜样式。
+    </p>
+    <p>
+      ⇧ 和 Ctrl 点一次作用于下一键，Caps 锁定大写。右上方的四角键可以滑出 - = [ ]，配合 ⇧ 输入 _ + {
+      }。反引号和波浪号在 ⌥ 符号层的第一组。⌘ 仅演示 ⌘ 空格切换中英、⌘ ← / → 到行首行尾。Ctrl 支持 C、[
+      和 Vim 块选 V。用退格键纠错。
+    </p>
+    <p>
+      试写内容只在当前页面，刷新即清空。内置项目的 Vim
+      和双拼引擎，使用精简万象词典，未加载搭配模型。候选顺序可能与正式版不同。
+    </p>
+    <details>
+      <summary>数据来源、修改说明与许可</summary>
+      <pre>%%NOTICE%%</pre>
+    </details>
+    <form method="dialog"><button>开始试写</button></form>
+  </dialog>
+  <script>
+    /* %%LIB%% */
+  </script>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    const editor = $("editor"),
+      deck = $("deck"),
+      lens = $("lens"),
+      menu = $("scheme");
+    const groups = [
+      "12qw",
+      "34er",
+      "56ty",
+      "78ui",
+      "90op",
+      "aszx",
+      "dfcv",
+      "ghbn",
+      "jkm,",
+      "l;./",
+      "-=[]",
+    ];
+    const symbols = [
+      "`-~_",
+      "=+[]",
+      "{}()",
+      "<>|\\",
+      "!?@#",
+      "$%&*",
+      "^:\"'",
+      "《》、…",
+      "“”‘’",
+      "，。；？",
+      "「」『』",
+    ];
+    const dirs = ["↖", "↗", "↙", "↘"];
+    const variants = ["A　侧上方", "B　固定预览", "C　邻键对照"];
+    let variant = Math.max(
+      0,
+      ["A", "B", "C"].indexOf(new URL(location.href).searchParams.get("variant")),
+    );
+    let ime,
+      M,
+      ctx,
+      dict,
+      profiles,
+      profile,
+      hold,
+      lesson = 0,
+      recent = [];
+    let caps = false,
+      shift = false,
+      ctrl = false,
+      cmd = false,
+      opt = false;
+    const blocks = [],
+      mods = {};
+    const msg = (s) => ($("feedback").textContent = s);
+    function switchTo(v) {
+      if (hold) return;
+      variant = (v + 3) % 3;
+      $("variant").textContent = variants[variant];
+      const url = new URL(location.href);
+      url.searchParams.set("variant", "ABC"[variant]);
+      try {
+        history.replaceState(null, "", url);
+      } catch {}
+    }
+    $("next").onclick = () => switchTo(variant + 1);
+    $("prev").onclick = () => switchTo(variant - 1);
+    $("help").onclick = () => $("info").showModal();
+    $("info").onclose = () => ime?.focus();
+    document.addEventListener("keydown", (e) => {
+      if ($("info").open || e.target.matches("textarea,select,input")) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft")
+        switchTo(variant + (e.key === "ArrowRight" ? 1 : -1));
+    });
+    switchTo(variant);
+    function button(parent, txt, cls = "") {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.textContent = txt;
+      parent.append(b);
+      return b;
+    }
+    // Arrow keys have their own press/repeat lifecycle and never start a flick.
+    let heldArrow = null;
+    function releaseArrow(e) {
+      const a = heldArrow;
+      if (!a || (e?.pointerId != null && a.id !== e.pointerId)) return;
+      heldArrow = null;
+      clearTimeout(a.timer);
+      a.button.classList.remove("on");
+      if (a.button.hasPointerCapture(a.id)) a.button.releasePointerCapture(a.id);
+    }
+    for (const event of ["blur", "pagehide", "resize"]) window.addEventListener(event, releaseArrow);
+    document.addEventListener("visibilitychange", releaseArrow);
+    function arrow(key, angle, label, col, row) {
+      const b = button(deck, "", "arrow");
+      b.style.gridColumn = col;
+      b.style.gridRow = row;
+      b.dataset.key = key;
+      b.setAttribute("aria-label", label);
+      b.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(' +
+        angle +
+        'deg)"><path d="M12 20V4M5 11l7-7 7 7"/></svg>';
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        if (hold || heldArrow || !ime || !e.isPrimary || e.button !== 0) return;
+        const repeatable = !cmd && !ctrl;
+        const a = (heldArrow = { button: b, id: e.pointerId });
+        b.setPointerCapture(a.id);
+        b.classList.add("on");
+        action(key);
+        if (!repeatable) return;
+        a.timer = setTimeout(function repeat() {
+          if (heldArrow !== a) return;
+          ime.sendKey({ key, repeat: true });
+          update();
+          a.timer = setTimeout(repeat, 65);
+        }, 350);
+      };
+      b.onpointermove = (e) => {
+        const r = b.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+          releaseArrow(e);
+      };
+      b.onpointerup = b.onpointercancel = b.onlostpointercapture = releaseArrow;
+      b.onkeydown = (e) => {
+        if ((e.key === "Enter" || e.key === " ") && ime && !heldArrow && !hold) {
+          e.preventDefault();
+          action(key);
+        }
+      };
+    }
+    function special(label, key, col, row, cls = "") {
+      const b = button(col ? deck : $("bottom"), label, cls);
+      if (col) {
+        b.style.gridColumn = col;
+        b.style.gridRow = row;
+      }
+      (mods[key] ??= []).push(b);
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        if (!hold && !heldArrow && ime && e.isPrimary && e.button === 0) action(key);
+      };
+    }
+    for (let n = 0; n < groups.length; n++) {
+      const b = button(deck, "", "quad" + (n < 5 ? " digits" : n === 10 ? " punct" : ""));
+      b.style.gridColumn = n === 10 ? 7 : 2 + (n % 5);
+      b.style.gridRow = (n < 5 || n === 10 ? 1 : 3) + " / span 2";
+      b.onpointerdown = (e) => start(e, n);
+      b.onpointermove = move;
+      b.onpointerup = finish;
+      b.onpointercancel = b.onlostpointercapture = (e) => {
+        if (hold?.id === e.pointerId) stop();
+      };
+      blocks.push(b);
+    }
+    special("Esc", "Escape", 1, 1, "esc");
+    special("Tab", "Tab", 1, 2);
+    special("Caps", "caps", 1, 3);
+    special("⇧", "shift", 1, 4, "big");
+    special("⌫", "Backspace", 8, 1, "big");
+    special("\\", "slash", 8, 2, "big");
+    special("'", "quote", 7, 3, "big");
+    special("↵", "Enter", 8, 3, "big");
+    special("⇧", "shift", 8, 4, "big");
+    const bottom = document.createElement("div");
+    bottom.id = "bottom";
+    deck.append(bottom);
+    special("Ctrl", "ctrl");
+    special("⌥", "opt", 0, 0, "big");
+    special("⌘", "cmd", 0, 0, "big");
+    special("空格", " ", 0, 0, "space");
+    special("中", "F2");
+    arrow("ArrowUp", 0, "向上", 7, 4);
+    arrow("ArrowLeft", -90, "向左", 6, 5);
+    arrow("ArrowDown", 180, "向下", 7, 5);
+    arrow("ArrowRight", 90, "向右", 8, 5);
+    // Give the narrow gaps between groups to the nearest group as well.
+    deck.addEventListener("pointerdown", (e) => {
+      if (hold || e.target !== deck) return;
+      let nearest = -1,
+        best = Infinity;
+      blocks.forEach((b, n) => {
+        const r = b.getBoundingClientRect();
+        const d = Math.hypot(
+          Math.max(r.left - e.clientX, e.clientX - r.right, 0),
+          Math.max(r.top - e.clientY, e.clientY - r.bottom, 0),
+        );
+        if (d < best && d < 4) {
+          nearest = n;
+          best = d;
+        }
+      });
+      if (nearest >= 0) start(e, nearest);
+    });
+    deck.addEventListener("contextmenu", (e) => e.preventDefault());
+    function chars(n) {
+      return [...(opt ? symbols[n] : groups[n])].map((c) => {
+        if (opt) return c;
+        if (/[a-z]/.test(c)) return caps !== shift ? c.toUpperCase() : c;
+        return shift ? "!@#$%^&*():<>?_+{}"["1234567890;,./-=[]".indexOf(c)] : c;
+      });
+    }
+    function label(c) {
+      return /^[a-z]$/.test(c) && !caps && !shift && !deck.classList.contains("vim")
+        ? c.toUpperCase()
+        : c;
+    }
+    function keys() {
+      update();
+      blocks.forEach((b, n) => {
+        const a = chars(n);
+        b.setAttribute("aria-label", a.join(" "));
+        b.replaceChildren(
+          ...a.map((c) => {
+            const i = document.createElement("i");
+            i.textContent = label(c);
+            return i;
+          }),
+        );
+      });
+      for (const [k, value] of Object.entries({ caps, shift, ctrl, cmd, opt }))
+        mods[k].forEach((b) => b.classList.toggle("on", value));
+      mods.slash[0].textContent = shift ? "|" : "\\";
+      mods.quote[0].textContent = shift ? '"' : "'";
+      update();
+    }
+    const words = ["手机", "你好"];
+    function enc(s) {
+      const key = Object.keys(profile.initials).find((k) => profile.initials[k] === "sh");
+      const fin = (f) => Object.keys(profile.finals).find((k) => profile.finals[k].includes(f));
+      return [key + fin("ou") + "j" + fin("i"), "n" + fin("i") + "h" + fin("ao")][s];
+    }
+    function update() {
+      if (!ime) return;
+      const m = ime.getMode();
+      deck.classList.toggle("vim", m.mode === "NORMAL" || m.mode.startsWith("VISUAL"));
+      const ins = ["INSERT", "SEARCH"].includes(m.mode);
+      $("mode").textContent = m.mode;
+      $("mode").classList.toggle("normal", !ins);
+      mods.F2[0].textContent = m.english ? "EN" : "中";
+      const steps = $("steps");
+      steps.replaceChildren();
+      deck.querySelectorAll(".target").forEach((el) => el.classList.remove("target"));
+      const show = ins && !m.english && !shift && !caps && !ctrl && !opt && !cmd;
+      $("lesson").hidden = !show;
+      if (!show) {
+        $("task").textContent = cmd
+          ? "⌘  +  空格切中英，← → 到行首行尾"
+          : ctrl
+            ? "Ctrl  +  C / [ / V"
+            : opt
+              ? "符号层  ·  选择一次后返回"
+              : caps || shift
+                ? "大写 / 符号  ·  再点修饰键取消"
+                : m.mode === "NORMAL"
+                  ? "按住方向键连续移动　·　i 插入　·　v 选择"
+                  : m.mode.startsWith("VISUAL")
+                    ? "移动选区　·　Y 复制　·　D 删除"
+                    : m.english
+                      ? "英文输入　·　点 EN 切回中文"
+                      : "按 Esc 退出";
+        return;
+      }
+      const code = enc(lesson);
+      $("task").textContent = words[lesson];
+      const raw = document.querySelector(".ime-preedit")?.textContent.replace(/\s/g, "") || "";
+      let step = !m.composing ? 0 : code.startsWith(raw) ? raw.length : -1;
+      [...code, " "].forEach((c, j) => {
+        const node = document.createElement("span"),
+          n = groups.findIndex((g) => g.includes(c));
+        const dir = groups[n]?.indexOf(c);
+        node.textContent = j === code.length ? "空格" : c.toUpperCase() + " " + dirs[dir];
+        if (step === j) {
+          node.className = "next";
+          (j === code.length ? mods[" "][0] : blocks[n]?.children[dir])?.classList.add("target");
+        }
+        if (j < step) node.className = "done";
+        steps.append(node);
+      });
+    }
+    $("lesson").onclick = () => {
+      if (ime && !hold) {
+        lesson = (lesson + 1) % words.length;
+        update();
+        ime.focus();
+      }
+    };
+    function action(key, dir = "") {
+      ime.focus();
+      if (["shift", "caps", "ctrl", "opt", "cmd"].includes(key)) {
+        if (key === "shift") shift = !shift;
+        if (key === "caps") caps = !caps;
+        if (key === "ctrl") {
+          ctrl = !ctrl;
+          cmd = false;
+        }
+        if (key === "cmd") {
+          cmd = !cmd;
+          ctrl = false;
+        }
+        if (key === "opt") opt = !opt;
+        keys();
+        msg(
+          [caps ? "Caps" : "", shift ? "Shift" : "", opt ? "⌥" : "", cmd ? "⌘" : "", ctrl ? "Ctrl" : ""]
+            .filter(Boolean)
+            .join(" + ") || "修饰键已取消",
+        );
+        return;
+      }
+      let k = key === "slash" || key === "quote" ? mods[key][0].textContent : key;
+      if (cmd) k = { " ": "F2", ArrowLeft: "Home", ArrowRight: "End" }[key];
+      const name =
+        {
+          " ": "空格",
+          Escape: "Esc",
+          Backspace: "⌫",
+          Enter: "↵",
+          ArrowLeft: "←",
+          ArrowRight: "→",
+          ArrowUp: "↑",
+          ArrowDown: "↓",
+          F2: "中 / EN",
+        }[k] || k;
+      if (!k || (ctrl && !["c", "C", "[", "v"].includes(k))) msg("这个组合未绑定");
+      else {
+        ime.sendKey({ key: k, ctrlKey: ctrl });
+        msg(dir ? dir + "  " + name : name);
+        if (dir) {
+          recent.push(k);
+          $("trail").textContent = recent.slice(-6).join(" ");
+        } else if (["Escape", " ", "Enter", "Backspace"].includes(k)) {
+          recent = [];
+          $("trail").textContent = "";
+        }
+      }
+      ctrl = cmd = shift = opt = false;
+      keys();
+    }
+    function hint(k) {
+      if (cmd || ctrl || opt) return "";
+      const m = ime.getMode();
+      if (m.mode === "NORMAL" || m.mode.startsWith("VISUAL")) {
+        return (
+          {
+            h: "向左",
+            j: "向下",
+            k: "向上",
+            l: "向右",
+            i: "插入",
+            a: "附插",
+            w: "下一词",
+            b: "上一词",
+            e: "词尾",
+            o: "开新行",
+            u: "撤销",
+            v: "选择",
+            d: "删除",
+            c: "修改",
+            y: "复制",
+            p: "粘贴",
+            x: "删字",
+            "/": "查找",
+            n: "下一个",
+            g: "前缀",
+            G: "末行",
+            I: "行首插入",
+            A: "行尾附插",
+            V: "选行",
+            ":": "命令",
+          }[k] || ""
+        );
+      }
+      if (m.english || m.mode === "COMMAND") return "";
+      if (/\d/.test(k)) return m.composing && k !== "0" ? "选词 " + k : "数字";
+      if (!/[a-z;]/.test(k)) return "";
+      return [profile.initials[k], ...(profile.finals[k] || [])].filter(Boolean).join(" · ");
+    }
+    function glass(n, near = false) {
+      const div = document.createElement("div");
+      div.className = "glass" + (near ? " near" : "");
+      for (const c of chars(n)) {
+        const i = document.createElement("i");
+        i.textContent = label(c);
+        const small = document.createElement("small");
+        small.textContent = hint(c);
+        if (small.textContent) i.append(small);
+        div.append(i);
+      }
+      div.append(document.createElement("u"));
+      return div;
+    }
+    function preview() {
+      const { n, b } = hold,
+        r = b.getBoundingClientRect(),
+        pane = deck.getBoundingClientRect();
+      lens.className = "ABC"[variant];
+      lens.replaceChildren();
+      lens.style.width = "";
+      lens.hidden = false;
+      const g = glass(n);
+      hold.g = g;
+      lens.append(g);
+      if (variant === 1) {
+        lens.style.width = Math.min(344, pane.width - 18) + "px";
+        const d = document.createElement("div");
+        d.id = "detail";
+        lens.append(d);
+      }
+      if (variant === 2) {
+        lens.style.width = Math.min(354, pane.width - 16) + "px";
+        if (n === 10 || n % 5) lens.prepend(glass(n === 10 ? 4 : n - 1, true));
+        if (n === 4 || (n !== 10 && n % 5 !== 4)) lens.append(glass(n === 4 ? 10 : n + 1, true));
+      }
+      const w = lens.offsetWidth,
+        h = lens.offsetHeight;
+      const x = variant
+        ? pane.left + (pane.width - w) / 2
+        : r.left + r.width / 2 < pane.left + pane.width / 2
+          ? r.right + 7
+          : r.left - w - 7;
+      lens.style.left = Math.max(pane.left + 5, Math.min(pane.right - w - 5, x)) + "px";
+      const strip = document.querySelector(".line").getBoundingClientRect();
+      const lower = variant ? pane.top - 9 : n < 5 || n === 10 ? strip.top - 6 : r.top - 12;
+      lens.style.top = Math.max(4, lower - h) + "px";
+    }
+    function start(e, n) {
+      e.preventDefault();
+      if (hold || heldArrow || !ime || !e.isPrimary || e.button !== 0) return;
+      const b = blocks[n];
+      ime.focus();
+      b.setPointerCapture(e.pointerId);
+      hold = { b, n, x: e.clientX, y: e.clientY, id: e.pointerId, pick: -1, keys: chars(n) };
+      b.classList.add("open");
+      preview();
+      move(e);
+    }
+    function move(e) {
+      if (hold?.id !== e.pointerId) return;
+      const h = hold,
+        dx = e.clientX - h.x,
+        dy = e.clientY - h.y;
+      const dist = Math.hypot(dx, dy);
+      // 先越过起步距离，选中后给水平/垂直轴留余量，减轻抬手抖动。
+      if (dist <= 7) h.pick = -1;
+      else if (h.pick < 0) {
+        if (dist >= 13 && Math.min(Math.abs(dx), Math.abs(dy)) >= dist * 0.23)
+          h.pick = (dy > 0 ? 2 : 0) + (dx > 0 ? 1 : 0);
+      } else {
+        const margin = Math.max(4, dist * 0.14);
+        if (Math.abs(dx) > margin) h.pick = (h.pick & 2) + (dx > 0 ? 1 : 0);
+        if (Math.abs(dy) > margin) h.pick = (h.pick & 1) + (dy > 0 ? 2 : 0);
+      }
+      for (let j = 0; j < 4; j++)
+        for (const el of [h.b, h.g]) el.children[j].classList.toggle("hit", j === h.pick);
+      const dot = h.g.lastElementChild;
+      const scale = Math.min(1, 14 / (dist || 1));
+      dot.style.left = "calc(50% + " + dx * scale + "px)";
+      dot.style.top = "calc(50% + " + dy * scale + "px)";
+      const c = h.keys[h.pick];
+      msg(
+        c
+          ? dirs[h.pick] + "  " + c + "　松手输入"
+          : dist <= 7
+            ? "向四角滑动，松手取消"
+            : "再斜一点，松手取消",
+      );
+      if (variant === 1) {
+        const d = $("detail"),
+          b = document.createElement("b");
+        b.textContent = c ? dirs[h.pick] + " " + label(c) : "↖ ↗ ↙ ↘";
+        if (!c) b.style.fontSize = "24px";
+        d.replaceChildren(b, document.createTextNode(c ? hint(c) || "松手输入" : "斜滑选键"));
+      }
+    }
+    function stop() {
+      if (!hold) return;
+      const h = hold;
+      hold = null;
+      h.b.classList.remove("open");
+      h.b.querySelector(".hit")?.classList.remove("hit");
+      lens.hidden = true;
+      if (h.b.hasPointerCapture(h.id)) h.b.releasePointerCapture(h.id);
+      msg("已取消，未输入");
+    }
+    function finish(e) {
+      if (hold?.id !== e.pointerId) return;
+      move(e);
+      const { pick, keys } = hold;
+      stop();
+      if (pick >= 0) action(keys[pick], dirs[pick]);
+    }
+    window.addEventListener("blur", stop);
+    window.addEventListener("resize", stop);
+    editor.addEventListener("input", () => {
+      if (editor.value.slice(0, editor.selectionStart).endsWith(words[lesson]))
+        lesson = (lesson + 1) % words.length;
+      queueMicrotask(update);
+    });
+    async function unpack(data) {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      return new Uint8Array(
+        await new Response(
+          new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+        ).arrayBuffer(),
+      );
+    }
+    function configure() {
+      profile = profiles.find((p) => p.name === menu.value);
+      if (ctx) M._np_destroy(ctx);
+      ctx = ImeEditor.createContext(M, { shuangpin: profile.name, max_candidates: 50 }, dict);
+      ime?.setOption({ cancel: true });
+      keys();
+    }
+    async function boot() {
+      const wasmBinary = await unpack("%%WASM%%");
+      const module = await WebAssembly.compile(wasmBinary);
+      M = await createNaivePinyin({
+        instantiateWasm: (imports, done) => done(new WebAssembly.Instance(module, imports)),
+      });
+      dict = await unpack("%%DICT%%");
+      profiles = JSON.parse(M.ccall("np_shuangpin_schemes", "string", [], []));
+      menu.replaceChildren(...profiles.map((p) => new Option("双拼 · " + p.label, p.name)));
+      menu.value = "ziranma";
+      configure();
+      menu.onchange = () => {
+        stop();
+        configure();
+        ime.focus();
+        msg("已切换双拼方案");
+      };
+      editor.value = "窗外的雨停了。\n屋檐上还挂着几滴水。\n我翻开笔记本，接着往下写。\n";
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+      ime = ImeEditor.attach(editor, {
+        getEngine: () => ({ M, ctx }),
+        vim: true,
+        lineNumbers: false,
+        touchCaret: true,
+        onMode: () => queueMicrotask(keys),
+      });
+      ime.focus();
+      if (ime.getMode().mode === "NORMAL") ime.sendKey({ key: "i" });
+      keys();
+      msg("按住任意一组，斜滑选键，松手输入");
+      document
+        .querySelector(".ime-popup")
+        .addEventListener("pointerdown", () => queueMicrotask(update));
+      editor.addEventListener("keydown", () => queueMicrotask(update));
+    }
+    keys();
+    boot().catch((e) => {
+      msg("载入失败，请用新版浏览器打开");
+      console.error(e);
+    });
+  </script>
+</html>
