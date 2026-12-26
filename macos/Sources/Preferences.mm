@@ -5,6 +5,7 @@
 #import "Installer.h"
 #import "Keyboard.h"
 
+#include "input_keys.h"
 #include "shuangpin.h"
 
 @interface SZBForm : NSView
@@ -126,9 +127,10 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSDictionary* _original;
   NSArray<NSView*>* _pages;
   NSSegmentedControl* _tabs;
-  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode, *_dictionary, *_punct;
+  NSPopUpButton *_scheme, *_layout, *_columns, *_activationMode, *_dictionary, *_punct, *_paging;
   NSButton *_english, *_lm, *_comma, *_export, *_apply, *_dictImport;
   NSTextField *_limit, *_message, *_query, *_layoutInfo, *_fuzzyExtra;
+  NSTextField *_pagingCustom, *_pagingNote;
   NSArray<NSButton*>* _fuzzyChecks;
   NSTextView* _result;
 }
@@ -190,34 +192,53 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     NSString* name = [NSString stringWithUTF8String:profile.name.c_str()];
     Item(_scheme, [NSString stringWithFormat:@"%@   ·   %@", label, name], name);
   }
-  _layout = Choice(page, @"键盘布局", 49, 230);
+  _layout = Choice(page, @"键盘布局", 38, 230);
   _layout.target = self;
   _layout.action = @selector(layoutChanged:);
-  Button(page, @"载入…", self, @selector(importLayout:), NSMakeRect(365, 48, 79, 32));
-  _export = Button(page, @"导出…", self, @selector(exportLayout:), NSMakeRect(451, 48, 79, 32));
-  _layoutInfo = Caption(page, @"", NSMakeRect(136, 83, 405, 38), YES);
-  Caption(page, @"候选数量上限", NSMakeRect(12, 133, 112, 22));
+  Button(page, @"载入…", self, @selector(importLayout:), NSMakeRect(365, 37, 79, 32));
+  _export = Button(page, @"导出…", self, @selector(exportLayout:), NSMakeRect(451, 37, 79, 32));
+  _layoutInfo = Caption(page, @"", NSMakeRect(136, 70, 405, 31), YES);
+  Caption(page, @"候选数量上限", NSMakeRect(12, 107, 112, 22));
   _limit = [NSTextField textFieldWithString:@"200"];
-  _limit.frame = NSMakeRect(134, 130, 78, 25);
+  _limit.frame = NSMakeRect(134, 104, 78, 25);
   [page addSubview:_limit];
-  Caption(page, @"每行候选", NSMakeRect(247, 133, 72, 22));
-  _columns = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(315, 128, 92, 29) pullsDown:NO];
+  Caption(page, @"每行候选", NSMakeRect(247, 107, 72, 22));
+  _columns = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(315, 102, 92, 29) pullsDown:NO];
   for (NSInteger n = 1; n <= 10; ++n)
     Item(_columns, [NSString stringWithFormat:@"%ld 个", (long)n], @(n));
   [_columns setAccessibilityLabel:@"每行候选"];
   _columns.toolTip = @"常规输入用数字键选择对应的列，0 选第 10 列。";
   [page addSubview:_columns];
-  _activationMode = Choice(page, @"切换到输入法时", 178);
+  _activationMode = Choice(page, @"切换到输入法时", 140);
   Item(_activationMode, @"强制中文", @"chinese");
   Item(_activationMode, @"强制英文", @"english");
   Item(_activationMode, @"恢复之前状态", @"previous");
-  Caption(page, @"标点", NSMakeRect(405, 183, 38, 22));
-  _punct = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(444, 178, 86, 29)
+  Caption(page, @"标点", NSMakeRect(405, 145, 38, 22));
+  _punct = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(444, 140, 86, 29)
                                       pullsDown:NO];
   [page addSubview:_punct];
   Item(_punct, @"简体中文", @"zh");
   Item(_punct, @"繁体中文", @"tw");
   Item(_punct, @"英文", @"en");
+  _paging = Choice(page, @"候选翻页键", 178, 246);
+  [_paging setAccessibilityLabel:@"候选翻页键"];
+  Item(_paging, @", . 逐行，[ ] 翻页（默认）", @(szvim::kDefaultPagingKeys));
+  Item(_paging, @"[ ] 翻页", @"[]");
+  Item(_paging, @", . 逐行", @",.");
+  Item(_paging, @"- = 翻页", @"-=");
+  Item(_paging, @", . 逐行，[ ] 和 - = 翻页", @",.[]-=");
+  Item(_paging, @"仅 PgUp / PgDn", @"none");
+  Item(_paging, @"自定义（每两键一组）", @"");
+  _paging.target = self;
+  _paging.action = @selector(pagingChanged:);
+  _paging.toolTip = @"不绑定 - 时，输入 time-to-go 后按回车或空格可原样上屏。";
+  _pagingNote = Caption(page, @"PgUp / PgDn 始终可用", NSMakeRect(387, 184, 155, 22), YES);
+  _pagingCustom = [NSTextField textFieldWithString:@""];
+  _pagingCustom.frame = NSMakeRect(387, 180, 143, 25);
+  _pagingCustom.placeholderString = @"例如 <> 或 []-=";
+  _pagingCustom.toolTip = @"每对英文符号依次对应上一页和下一页，不能重复。逗号和句点配成一组时逐行移动。";
+  [_pagingCustom setAccessibilityLabel:@"自定义翻页键"];
+  [page addSubview:_pagingCustom];
   _english = Check(page, @"启动时使用英文", 213);
   _lm = Check(page, @"使用二元语言模型优化整句候选", 248);
   _comma = Check(page, @"用逗号触发动态词", 283);
@@ -277,6 +298,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   NSTextView* help = Output(page, NSMakeRect(8, 0, 536, 505));
   help.string = [@"常规输入\n"
                   "小写字母组码，↑↓ 移行，←→ 改组词位置。\n"
+                  "默认用 , . 逐行、[ ] 翻页，PgUp / PgDn 始终可用。\n"
+                  "未绑定 - 时，输入 time-to-go 后按空格或回车即可原样上屏。\n"
                   "空格或 1 选首列，2–9 选对应列，0 选第 10 列。每行数量可在「输入」里设置。\n"
                   "单按 Shift 切换中英文，回车输入编码原文，Esc 清除组字。\n\n"
                   "设置与 szvim 选项\n"
@@ -284,6 +307,7 @@ NSTextView* Output(NSView* parent, NSRect frame) {
                   "键盘布局   --keyboard-layout NAME 或 JSON 文件、--export-layout\n"
                   "切换到输入法时   强制中文、强制英文或恢复之前状态\n"
                   "标点符号     简体中文、繁体中文或英文\n"
+                  "候选翻页键   --paging-keys '[]' 或 --paging-keys none\n"
                   "启动英文   --english      关闭语言模型   --no-lm\n"
                   "模糊音     --fuzzy in/ing,an/ang；环境变量 SHOUZIBILU_FUZZY\n\n"
       stringByAppendingString:SZBInstaller.help];
@@ -328,6 +352,13 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   id activationMode = config[@"activation_mode"];
   Select(_activationMode, activationMode ? activationMode : @"chinese");
   Select(_punct, [config[@"punct"] isKindOfClass:NSString.class] ? config[@"punct"] : @"zh");
+  NSString* paging = config[@"paging_keys"];
+  if (![paging isKindOfClass:NSString.class]) paging = @(szvim::kDefaultPagingKeys);
+  if ([paging isEqual:@"pg"]) paging = @"none";
+  BOOL custom = [_paging indexOfItemWithRepresentedObject:paging] == -1;
+  Select(_paging, custom ? @"" : paging);
+  _pagingCustom.stringValue = custom ? paging : @"";
+  [self pagingChanged:nil];
   [self setLayout:config[@"keyboard_layout"]];
   id limit = config[@"max_candidates"];
   _limit.integerValue = [limit isKindOfClass:NSNumber.class] ? [limit integerValue] : 200;
@@ -368,6 +399,13 @@ NSTextView* Output(NSView* parent, NSRect frame) {
     if (!preset) [remaining addObject:[NSString stringWithFormat:@"%@/%@", from, to]];
   }
   _fuzzyExtra.stringValue = [remaining componentsJoinedByString:@", "];
+}
+
+- (void)pagingChanged:(id)sender {
+  BOOL custom = [_paging.selectedItem.representedObject isEqual:@""];
+  _pagingCustom.hidden = !custom;
+  _pagingNote.hidden = custom;
+  if (sender && custom) [self.window makeFirstResponder:_pagingCustom];
 }
 
 - (void)setLayout:(NSString*)name {
@@ -440,6 +478,8 @@ NSTextView* Output(NSView* parent, NSRect frame) {
   config[@"activation_mode"] = _activationMode.selectedItem.representedObject;
   id selectedPunct = _punct.selectedItem.representedObject;
   config[@"punct"] = selectedPunct ? selectedPunct : @"zh";
+  NSString* paging = _paging.selectedItem.representedObject;
+  config[@"paging_keys"] = paging.length ? paging : _pagingCustom.stringValue;
   config[@"english"] = @(_english.state == NSControlStateValueOn);
   config[@"no_lm"] = @(_lm.state != NSControlStateValueOn);
   NSMutableArray* fuzzy = [NSMutableArray array];

@@ -8,6 +8,7 @@
 
 #include <naive_pinyin/c_api.h>
 #include "../../naive_pinyin/src/engine.h"
+#include "input_keys.h"
 
 static BOOL Fail(NSError** error, NSString* message) {
   if (error) {
@@ -153,6 +154,12 @@ withIntermediateDirectories:YES
   if (punct && (![punct isKindOfClass:NSString.class] ||
                 ![@[@"zh", @"tw", @"en"] containsObject:punct]))
     return Fail(error, @"punct 必须是 zh、tw 或 en。");
+  NSString* paging = settings[@"paging_keys"];
+  if (!paging) paging = @(szvim::kDefaultPagingKeys);
+  if (![paging isKindOfClass:NSString.class] ||
+      ![paging canBeConvertedToEncoding:NSASCIIStringEncoding] ||
+      !szvim::ValidPagingKeys({paging.UTF8String, paging.length}))
+    return Fail(error, @"翻页键须为成对、不重复的英文标点，单引号和分号除外。也可填 none。");
   id activationMode = settings[@"activation_mode"];
   if (activationMode &&
       (![activationMode isKindOfClass:NSString.class] ||
@@ -241,6 +248,7 @@ withIntermediateDirectories:YES
   _protectUserFile = protectUserFile;
   _dirty = NO;
   _keyboard = keyboard;
+  _pagingKeys = [paging copy];
   _configuration = [settings copy];
   [self loadMappings];
   return YES;

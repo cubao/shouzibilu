@@ -96,8 +96,8 @@ struct Buffer {
 
 class Workspace {
  public:
-  Workspace(const std::string& path, bool english, bool vim, std::string punct)
-      : english_(english), vim_(vim), punct_(std::move(punct)) {
+  Workspace(const std::string& path, bool english, const Options& options)
+      : english_(english), options_(options) {
     std::error_code ec;
     if (!path.empty() && fs::is_directory(path, ec))
       AddDirectory(path);
@@ -126,7 +126,7 @@ class Workspace {
     auto buffer = std::make_unique<Buffer>();
     buffer->file = std::make_unique<Document>(path);
     buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
-    Configure(*buffer->editor);
+    buffer->editor->Configure(options_);
     Buffer* raw = buffer.get();
     tabs_.push_back(std::move(buffer));
     Attach(raw);
@@ -176,7 +176,7 @@ class Workspace {
     auto buffer = std::make_unique<Buffer>();
     buffer->file = std::make_unique<Document>(path);
     buffer->editor = std::make_unique<Editor>(buffer->file->saved(), english_);
-    Configure(*buffer->editor);
+    buffer->editor->Configure(options_);
     Buffer* raw = buffer.get();
     tabs_[active_] = std::move(buffer);
     Attach(raw);
@@ -192,13 +192,6 @@ class Workspace {
   }
 
  private:
-  void Configure(Editor& editor) {
-    Options options = editor.options();
-    options.vim = vim_;
-    options.punct = punct_;
-    editor.Configure(std::move(options));
-  }
-
   std::string CurrentDirectory(const Buffer& buffer) const {
     if (!buffer.IsDirectory() && buffer.file && !buffer.file->path().empty()) {
       std::error_code ec;
@@ -240,8 +233,8 @@ class Workspace {
     }
   }
 
-  bool english_ = false, vim_ = true, quit_ = false;
-  std::string punct_ = "zh";
+  bool english_ = false, quit_ = false;
+  Options options_;
   std::vector<std::unique_ptr<Buffer>> tabs_;
   size_t active_ = 0;
 };
@@ -249,9 +242,9 @@ class Workspace {
 }  // namespace
 
 int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, bool english,
-        bool vim, const std::string& punct) {
+        const Options& options) {
   DisplayLocale locale;
-  Workspace workspace(path, english, vim, punct);
+  Workspace workspace(path, english, options);
   Terminal terminal;
   Keyboard keyboard(layout);
   Screen screen;
@@ -296,8 +289,8 @@ int Run(const std::string& path, Engine& engine, const KeyboardLayout& layout, b
       continue;
     }
     auto& e = *buffer.editor;
-    if (!vim && (event.key == "Ctrl+S" || event.key == "Command+S" ||
-                 event.key == "Ctrl+X" || event.key == "Command+X")) {
+    if (!options.vim && (event.key == "Ctrl+S" || event.key == "Command+S" ||
+                         event.key == "Ctrl+X" || event.key == "Command+X")) {
       try {
         if (event.key == "Ctrl+S" || event.key == "Command+S") {
           Save(*buffer.file, e, buffer.message);

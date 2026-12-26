@@ -17,7 +17,10 @@ import time
 
 exe = str(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())
 # Ignore local preferences, then set explicit values in precedence tests.
-for key in ("SHOUZIBILU_KEYBOARDLAYOUT", "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_PUNCT_STYLE"):
+for key in (
+    "SHOUZIBILU_KEYBOARDLAYOUT", "SHOUZIBILU_SHUANGPIN", "SHOUZIBILU_PUNCT_STYLE",
+    "SHOUZIBILU_PAGING_KEYS", "SHOUZIBILU_FUZZY",
+):
     os.environ.pop(key, None)
 esc = b"\x1b"
 shift = b"\x1b[57441;2:1u\x1b[57441;1:3u"
@@ -101,6 +104,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert option in help_text, option
     assert "--fuzzy" in help_text and "SHOUZIBILU_FUZZY" in help_text
     assert "--punct" in help_text and "zh" in help_text and "tw" in help_text
+    assert "--paging-keys" in help_text and "SHOUZIBILU_PAGING_KEYS" in help_text
+    for invalid in ["abc", "1.", "[]]", ";;", "。！"]:
+        assert "--paging-keys" in cli("--paging-keys", invalid, success=False)
     # An external complete dictionary is accepted directly and leaves a local
     # binary cache for the next launch.
     custom_dict = Path("mini.dict.txt")
@@ -138,6 +144,29 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_bytes(b"")
     edit([path], b"iwanxiangpinyin wokuaibuzouguolai \x1b:wq\r")
     assert path.read_text() == "万象拼音我快步走过来"
+
+    # A hyphen in Chinese mode keeps the whole word literal, even when every
+    # component also has candidates. Exercise both commit keys and a remap.
+    path.write_bytes(b"")
+    edit([path], b"itime-to-go\rnihao \x1b:wq\r", ["time-to-go |"])
+    assert path.read_text() == "time-to-go你好"
+    path.write_bytes(b"")
+    edit(["--novim", "--layout", "dvorak", "--shuangpin", "xiaohe", path],
+         physical(layouts["dvorak"], "time-to-go ") + b"\x13\x18")
+    assert path.read_text() == "time-to-go"
+
+    # Accept a leading dash as the option value. The flag wins over the
+    # environment, and unbound keys fall through to ordinary punctuation.
+    path.write_bytes(b"")
+    frame = edit(["--paging-keys", "-=", path], b"ini=-.\x1b:wq\r",
+                 env={**os.environ, "SHOUZIBILU_PAGING_KEYS": "bad"})
+    assert re.findall(rb"ni \|  (\d+)/", frame) == [b"1", b"2", b"1"]
+    assert path.read_text() == "你。"
+    path.write_bytes(b"")
+    frame = edit([path], b"ini\x1b[6~\x1b[5~]\x1b:wq\r",
+                 env={**os.environ, "SHOUZIBILU_PAGING_KEYS": "none"})
+    assert re.findall(rb"ni \|  (\d+)/", frame) == [b"1", b"2", b"1"]
+    assert path.read_text() == "你】"
 
     # Fuzzy pairs reach the bundled engine from both the flag and the environment.
     path.write_bytes(b"")

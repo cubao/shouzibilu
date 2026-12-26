@@ -9,7 +9,8 @@
 //   ↑↓ / , .    高亮行 ±1（整行蓝底，跨窗口自动滚动）
 //   ← / →       组词光标按音节边界左/右移（查询只取光标前缀，
 //               供逐字/逐词确认造词）；Home/End 到首/末边界
-//   PgUp PgDn / - = [ ]   高亮行 ±4（翻页）
+//   PgUp PgDn / [ ]   高亮行 ±4（符号键由 paging_keys 配置）
+//   未绑定的 -   保留整个英文单词，空格或回车原文上屏
 //   回车        原文上屏；Esc 清除；退格删码（并中止学习会话）
 //   Shift 单击  切换中/英文；Shift+字母 先原文上屏再透出
 //   标点        顶上屏高亮行首列后插对应中文标点
@@ -24,6 +25,7 @@
 #import "Engine.h"
 #import "Keyboard.h"
 
+#include "input_keys.h"
 #include "punctuation.h"
 
 // 虚拟键码 kVK_* 来自 HIToolbox/Events.h（已由 InputMethodKit 头引入）。
@@ -51,7 +53,7 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
 @implementation SZBInputSession {
   SZBAppDelegate* _app;
   SZBCandidatePanel* _panel;       // 懒创建的自绘候选窗
-  NSMutableString* _buffer;        // 原始输入（小写字母与 '；动态词模式以 , 开头）
+  NSMutableString* _buffer;        // 拼音、带连字符的英文或以 , 开头的动态词
   NSArray<NSDictionary*>* _candidateData;
   NSInteger _columns;              // 当前候选窗的列数，按屏上所示选词
   NSInteger _selectedRow;          // 高亮行（全局行号）
@@ -59,6 +61,7 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
   NSInteger _caret;                // 组词光标（buffer 内下标，查询只取前缀）
   NSArray<NSNumber*>* _boundaries; // 音节边界（caret 左右移动的站位）
   BOOL _dynamicMode;               // buffer 以 , 开头：动态词模式
+  BOOL _literalMode;               // 连字符英文整词，不查候选、不学习
   BOOL _shiftAlone;                // shift 按下后未组合其它键
   BOOL _singleOpen;
   BOOL _doubleOpen;
@@ -163,9 +166,19 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
   };
   if (_app.asciiMode) return passThrough();
 
+  if (_candidateData.count && ch) {
+    int delta = szvim::PagingDelta(self.engine.pagingKeys.UTF8String, ch, kVisibleRows);
+    if (delta) {
+      [self moveRowBy:delta client:client];
+      return YES;
+    }
+  }
+
   // 微软、搜狗、紫光等方案中的分号只有在合法的第二键位置才参与组码。
   if ((ch >= 'a' && ch <= 'z') ||
-      (ch == ';' && !_dynamicMode && [self.engine canTypeSemicolon:_buffer caret:_caret])) {
+      (!_dynamicMode && _buffer.length && szvim::ExtendsLiteralWord(ch, _literalMode)) ||
+      (ch == ';' && !_dynamicMode && !_literalMode &&
+       [self.engine canTypeSemicolon:_buffer caret:_caret])) {
     [_buffer insertString:[NSString stringWithFormat:@"%c", ch]
                   atIndex:_caret];
     _caret++;
@@ -269,16 +282,6 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
     [self commitColumn:column client:client];
     return YES;
   }
-  // , . 高亮行 ∓1（有候选时）；无候选按标点处理
-  if ((ch == ',' || ch == '.') && _candidateData.count > 0) {
-    [self moveRowBy:(ch == ',') ? -1 : 1 client:client];
-    return YES;
-  }
-  // - = [ ] 翻页（有候选时）
-  if ((ch == '-' || ch == '=' || ch == '[' || ch == ']') && _candidateData.count > 0) {
-    [self moveRowBy:((ch == '-' || ch == '[') ? -kVisibleRows : kVisibleRows) client:client];
-    return YES;
-  }
   // 可映射标点：顶上屏高亮行首列/原文，再插中文标点
   NSString* punct = MapPunct(ch, self.engine.configuration[@"punct"], &_singleOpen,
                              &_doubleOpen);
@@ -326,11 +329,14 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
   [self showMarkedText:client];
   _columns = [SZBLEngine candidateColumnsForConfiguration:self.engine.configuration];
 
-  if ([_buffer hasPrefix:@","]) {
-    _dynamicMode = YES;
+  _dynamicMode = [_buffer hasPrefix:@","];
+  _literalMode = szvim::IsLiteralWord(_buffer.UTF8String);
+  if (_dynamicMode) {
     _candidateData = [self dynamicCandidates];
+  } else if (_literalMode) {
+    _boundaries = nil;
+    _candidateData = @[];
   } else {
-    _dynamicMode = NO;
     _boundaries = [self cachedBoundariesForInput:_buffer];
     NSString* prefix = [_buffer substringToIndex:_caret];
     _candidateData = [self cachedCandidatesForInput:prefix];
@@ -343,6 +349,7 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
 // 光标移动后：只重查前缀（音节边界不动），重置高亮行。
 - (void)caretChanged:(id<IMKTextInput, NSObject>)client {
   [self showMarkedText:client];
+  if (_literalMode) return;
   NSString* prefix = [_buffer substringToIndex:_caret];
   _candidateData = [self cachedCandidatesForInput:prefix];
   _selectedRow = 0;
@@ -353,9 +360,11 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
 // 组词光标按音节边界左/右移（web 版 ArrowLeft/ArrowRight 同款）。
 - (void)moveCaretBy:(NSInteger)delta
              client:(id<IMKTextInput, NSObject>)client {
-  if (_dynamicMode || _boundaries.count == 0) return;
+  if (_dynamicMode) return;
   NSInteger target = _caret;
-  if (delta < 0) {
+  if (_literalMode) {
+    target = MIN(MAX(_caret + delta, 0), (NSInteger)_buffer.length);
+  } else if (delta < 0) {
     for (NSInteger i = (NSInteger)_boundaries.count - 1; i >= 0; i--) {
       NSInteger b = _boundaries[i].integerValue;
       if (b < _caret) {
@@ -379,9 +388,8 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
 // Home/End：光标到首/末音节边界。
 - (void)moveCaretToEdge:(BOOL)end
                  client:(id<IMKTextInput, NSObject>)client {
-  if (_dynamicMode || _boundaries.count == 0) return;
-  NSInteger target = end ? _boundaries.lastObject.integerValue
-                         : _boundaries.firstObject.integerValue;
+  if (_dynamicMode) return;
+  NSInteger target = end ? (NSInteger)_buffer.length : 0;
   if (target == _caret) return;
   _caret = target;
   [self caretChanged:client];
@@ -478,6 +486,7 @@ static NSString* MapPunct(unichar ch, NSString* style, BOOL* singleOpen, BOOL* d
   _caret = 0;
   _boundaries = @[];
   _dynamicMode = NO;
+  _literalMode = NO;
   [_candidateCache removeAllObjects];
   [_boundaryCache removeAllObjects];
   [_panel hide];

@@ -73,6 +73,9 @@ void ApplyOptions(Editor& editor, const yyjson_val* value) {
   if (punct) options.punct = StringValue(punct, "punctStyle");
   if (const auto* paging = Field(value, "pagingKeys")) {
     options.paging = yyjson_is_null(paging) ? "" : StringValue(paging, "pagingKeys");
+    // Both legacy browser preferences enabled both pairs. Native settings
+    // specify exactly which keys to bind.
+    if (options.paging == ",." || options.paging == "[]") options.paging = kDefaultPagingKeys;
   }
   options.line_numbers = BoolValue(Field(value, "lineNumbers"), options.line_numbers, "lineNumbers");
   options.expand_tab = BoolValue(Field(value, "expandTab"), options.expand_tab, "expandTab");
