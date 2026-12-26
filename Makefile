@@ -3,6 +3,7 @@
 # 常用命令：
 #   make test    构建并运行 native 单元测试（日常开发主用）
 #   make vim     构建独立终端编辑器 build/native/szvim
+#   make android 构建可侧载的安卓输入法 dist/shouzibilu-android.apk
 #   make native  构建编辑器 + 测试
 #   make wasm    构建 WebAssembly 产物（需要 emsdk，见 README）
 #   make dict    重建万象 Lite 简体词典和搭配模型
@@ -370,3 +371,18 @@ clean:
 # 连 wasm 产物一起清(产物已入库供 GitHub Pages 部署, 日常 clean 不动)
 distclean: clean
 	rm -f $(WASM_OUT) $(WASM_ESM) $(WASM_DIR)/naive_pinyin.wasm
+
+# Android system IME. Keep Gradle's NDK, CMake and JVM independent of xcrun.
+.PHONY: android android-test
+android:
+	cd android && env -u SDKROOT -u MACOSX_DEPLOYMENT_TARGET ./gradlew :app:assembleTrial
+	mkdir -p dist
+	cp android/app/build/outputs/apk/trial/app-trial.apk dist/shouzibilu-android.apk
+
+MOBILE_CPP := android/app/src/main/cpp
+$(NATIVE_DIR)/mobile_tests: $(LIB_OBJS) $(EDITOR_OBJS) $(YYJSON_NATIVE_OBJ) \
+		$(MOBILE_CPP)/mobile_engine.cc $(MOBILE_CPP)/mobile_engine.h android/tests/mobile_test.cc tests/test_main.cc
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests -I$(MOBILE_CPP) $(filter-out %.h,$^) -o $@
+
+android-test: $(NATIVE_DIR)/mobile_tests
+	./$(NATIVE_DIR)/mobile_tests

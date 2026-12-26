@@ -119,7 +119,7 @@ void EngineImpl::Commit(const MatchCandidate& candidate) {
 
 std::vector<MatchCandidate> EngineImpl::Lookup(const std::string& input,
                                                bool opens_sentence) const {
-  Matcher matcher(dict_, config_.fuzzy, config_.max_candidates,
+  Matcher matcher(DictionaryFor(input), config_.fuzzy, config_.max_candidates,
                   config_.segment_penalty,
                   config_.shuangpin_map.empty() ? nullptr
                                                 : &config_.shuangpin_map,

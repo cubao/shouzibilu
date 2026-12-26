@@ -45,6 +45,11 @@ class EngineImpl : public Engine {
   // 导出叠加层 JSON（持久化用）。
   std::string DumpUser() const { return user_freq_.Dump(); }
 
+ protected:
+  // A memory-constrained host may supply just the rows reachable by this
+  // query. The returned trie only needs to live until Lookup returns.
+  virtual const Dict& DictionaryFor(const std::string&) const { return dict_; }
+
  private:
   bool HasSemicolonFinal(char initial) const;
   Config config_;

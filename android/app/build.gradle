@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-only
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace = 'com.cubao.shouzibilu'
+    compileSdk 36
+    ndkVersion = '28.2.13676358'
+    testBuildType = 'trial'
+
+    defaultConfig {
+        applicationId = 'com.cubao.shouzibilu'
+        minSdk 26
+        targetSdk 36
+        versionCode = 1
+        versionName = '0.1.0'
+        testInstrumentationRunner = 'android.test.InstrumentationTestRunner'
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static'
+                cppFlags '-O2'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version = '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Local, non-debuggable sideload build. Production signing stays external.
+    buildTypes {
+        trial {
+            initWith release
+            signingConfig = signingConfigs.debug
+            versionNameSuffix = '-trial'
+        }
+    }
+
+    androidResources {
+        noCompress += ['txt', 'bin']
+    }
+    useLibrary 'android.test.runner', false
+    useLibrary 'android.test.base', false
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/imeAssets')
+}
+
+// Deliberately whitelist the two shipped resources. data/ can also contain
+// private build caches, third-party source databases and obsolete models.
+def repo = rootProject.projectDir.parentFile
+def imeAssets = tasks.register('imeAssets', Sync) {
+    into layout.buildDirectory.dir('generated/imeAssets')
+    doFirst {
+        for (path in ['data/naive_pinyin.dict.txt', 'data/wanxiang.gram.bin']) {
+            if (!new File(repo, path).length()) throw new GradleException("Missing asset: " + path)
+        }
+    }
+    from(new File(repo, 'data')) {
+        include 'naive_pinyin.dict.txt', 'wanxiang.gram.bin'
+    }
+    into('licenses') {
+        from(repo) { include 'NOTICE.md', 'LICENSE' }
+        from(rootProject.file('licenses/libc++.txt'))
+        for (lib in ['fast_float', 'mio', 'unordered_dense', 'yyjson']) {
+            from(new File(repo, "third_party/${lib}/LICENSE")) { rename 'LICENSE', lib + '.txt' }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn imeAssets }
