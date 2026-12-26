@@ -178,6 +178,12 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.type("wokuaibuzouguolai ");
   check("万象搭配模型参与整句排序", await value() === "我快步走过来", await value());
   await setDoc("", 0);
+  await page.keyboard.type("time-to-go");
+  check("连字符保留整个英文预编辑", await value() === "" &&
+    await popupText() === "time-to-go", await popupText());
+  await page.keyboard.press("Enter");
+  check("带连字符的英文原样上屏", await value() === "time-to-go", await value());
+  await setDoc("", 0);
   await page.keyboard.press("Shift+Digit4");
   await page.keyboard.press("Shift+Digit6");
   await page.keyboard.press("Backslash");

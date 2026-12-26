@@ -32,6 +32,8 @@ void Help() {
   --novim                    ordinary editor mode without Vim commands
   --english                 start Insert in English
   --punct STYLE              zh (default), tw (traditional) or en (English)
+  --paging-keys KEYS         previous/next pairs, e.g. ',.[]' (default), '[]',
+                            '-=', '<>' or none for PgUp/PgDn only
   --no-lm                   disable the Wanxiang language model
   --dict PATH               use an external complete dictionary, with an automatic cache
   --fuzzy PAIRS              enable pairs such as in/ing,an/ang (repeatable)
@@ -39,15 +41,17 @@ void Help() {
   -h, --help                show this help
 
   Flags override SHOUZIBILU_SHUANGPIN, SHOUZIBILU_KEYBOARDLAYOUT,
-  SHOUZIBILU_PUNCT_STYLE and SHOUZIBILU_FUZZY. PAIRS may be comma, space or semicolon separated (quote
-  values containing spaces), with /, =, : or | between the two pinyin parts.
+  SHOUZIBILU_PUNCT_STYLE, SHOUZIBILU_PAGING_KEYS and SHOUZIBILU_FUZZY.
+  PAIRS may be comma, space or semicolon separated (quote values containing
+  spaces), with /, =, : or | between the two pinyin parts.
   Use US QWERTY input for remapping. Pasted text is never translated.
   szvim --shuangpin xiaohe --layout dvorak-mod notes.txt
   szvim --export-layout qwerty > my-keys.json
   szvim --layout ./my-keys.json
 
   i/a/I/A/o/O insert, Esc normal, tap Control or Shift to switch language (F2 fallback).
-  Space or 1-9 selects. Page with , . or [ ] or PgUp PgDn (no wrap).
+  Space or 1-9 selects. PgUp/PgDn always page candidates (no wrap).
+  Type time-to-go and press Enter or Space for literal text when '-' is unbound.
   v character, V line, Ctrl+V block, gv reselect, * search selection, / ? search, n N next.
   ciw change word, . repeat last change, u undo, :set nu! toggle line numbers.
   :set noet / :set et literal Tab / spaces (ts=sw=4). :w [file] save, :q, :wq, :q! discard.
@@ -114,11 +118,13 @@ std::vector<std::pair<std::string, std::string>> ParseFuzzy(
 }
 
 int Start(int argc, char** argv) {
-  bool english = false, vim = true, lm = true, flags = true;
+  bool english = false, lm = true, flags = true;
   std::string path, output, dictionary;
   auto scheme = Default("SHOUZIBILU_SHUANGPIN", "full");
   auto layout = Default("SHOUZIBILU_KEYBOARDLAYOUT", "qwerty");
-  auto punct = Default("SHOUZIBILU_PUNCT_STYLE", "zh");
+  szvim::Options options;
+  options.punct = Default("SHOUZIBILU_PUNCT_STYLE", "zh");
+  options.paging = Default("SHOUZIBILU_PAGING_KEYS", szvim::kDefaultPagingKeys);
   const std::string fuzzy_env = Default("SHOUZIBILU_FUZZY", "");
   std::vector<std::pair<std::string, std::string>> fuzzy;
   bool fuzzy_set = false;
@@ -133,7 +139,10 @@ int Start(int argc, char** argv) {
     auto option = arg.substr(0, eq);
     auto value = [&]() -> std::string {
       if (eq != arg.npos && eq + 1 < arg.size()) return arg.substr(eq + 1);
-      if (eq == arg.npos && i + 1 < argc && *argv[i + 1] && *argv[i + 1] != '-') return argv[++i];
+      if (eq == arg.npos && i + 1 < argc && *argv[i + 1] &&
+          (*argv[i + 1] != '-' ||
+           (option == "--paging-keys" && szvim::ValidPagingKeys(argv[i + 1]))))
+        return argv[++i];
       throw std::invalid_argument("missing value for " + option);
     };
     if (arg == "-h" || arg == "--help") {
@@ -144,11 +153,13 @@ int Start(int argc, char** argv) {
     else if (arg == "--english")
       english = true;
     else if (arg == "--novim")
-      vim = false;
+      options.vim = false;
     else if (arg == "--no-lm")
       lm = false;
     else if (option == "--punct" || option == "--punct-style" || option == "--punctuation")
-      punct = value();
+      options.punct = value();
+    else if (option == "--paging-keys")
+      options.paging = value();
     else if (option == "--dict" || option == "--dictionary")
       dictionary = value();
     else if (arg == "--no-fuzzy") {
@@ -175,8 +186,11 @@ int Start(int argc, char** argv) {
     else
       throw std::invalid_argument("unknown option: " + arg);
   }
-  if (punct != "zh" && punct != "tw" && punct != "en")
+  if (options.punct != "zh" && options.punct != "tw" && options.punct != "en")
     throw std::invalid_argument("punct style must be zh, tw or en");
+  if (!szvim::ValidPagingKeys(options.paging))
+    throw std::invalid_argument(
+        "--paging-keys expects pairs of distinct ASCII symbols (except apostrophe and semicolon) or none");
   if (!fuzzy_set) fuzzy = ParseFuzzy(fuzzy_env);
   if (!output.empty()) {
     auto json = szvim::KeyboardLayout::Export(output);
@@ -195,7 +209,7 @@ int Start(int argc, char** argv) {
   if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
     throw std::invalid_argument("an interactive terminal is required");
   auto engine = szvim::BundledEngine(std::move(config), lm, dictionary);
-  return szvim::Run(path, *engine, keys, english, vim, punct);
+  return szvim::Run(path, *engine, keys, english, options);
 }
 }  // namespace
 

@@ -33,6 +33,11 @@ void Editor::Refresh(Engine& engine) {
     }
     return;
   }
+  if (c.literal()) {
+    // Keep even a valid pinyin prefix out of candidate lookup and learning.
+    c.split = {};
+    return;
+  }
   c.split = engine.Split(c.raw);
   View context = mode_ == Mode::Search ? View(search_) : View(text_).substr(0, pos_);
   auto p = context.find_last_not_of(U" \t");
@@ -123,33 +128,35 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
     if (!c.dynamic()) {
       const auto& b = c.split.boundaries;
       if (key == "ArrowLeft" || key == "ArrowRight" || key == "Home" || key == "End") {
-        if (key == "ArrowLeft") {
+        if (key == "Home" || key == "End") {
+          c.caret = key == "Home" ? 0 : c.raw.size();
+        } else if (c.literal()) {
+          if (key == "ArrowLeft" && c.caret) --c.caret;
+          if (key == "ArrowRight" && c.caret < c.raw.size()) ++c.caret;
+        } else if (key == "ArrowLeft") {
           auto it = std::lower_bound(b.begin(), b.end(), static_cast<int>(c.caret));
           if (it != b.begin()) c.caret = *--it;
-        } else if (key == "ArrowRight") {
+        } else {
           auto it = std::upper_bound(b.begin(), b.end(), static_cast<int>(c.caret));
           if (it != b.end()) c.caret = *it;
-        } else
-          c.caret = key == "Home" ? 0 : c.raw.size();
+        }
         Refresh(engine);
         return;
       }
-      const auto& paging = options_.paging;
-      // Keep the old ",." and "[]" preferences useful with both pairs.
-      bool standard = paging == ",." || paging == "[]" || paging == ",.[]";
-      bool prev = key == "PageUp" || (standard && (ch == ',' || ch == '[')) ||
-                  (paging.size() == 2 && ch == char32_t(paging[0]));
-      bool next = key == "PageDown" || (standard && (ch == '.' || ch == ']')) ||
-                  (paging.size() == 2 && ch == char32_t(paging[1]));
-      if (prev || next) {
-        if (prev && c.page) --c.page;
-        if (next && c.page + 1 < c.pages()) ++c.page;
+      const int direction = key == "PageUp"     ? -1
+                            : key == "PageDown" ? 1
+                                                : PagingDelta(options_.paging, ch);
+      if (direction && !c.candidates.empty()) {
+        if (direction < 0 && c.page) --c.page;
+        if (direction > 0 && c.page + 1 < c.pages()) ++c.page;
         return;
       }
     }
     if (!ch) return;
+    const bool literal = c.literal();
     if (lower || (!c.dynamic() &&
-                  (ch == '\'' || (ch == ';' && engine.CanTypeSemicolon(c.raw, c.caret))))) {
+                  (ch == '\'' || ExtendsLiteralWord(ch, literal) ||
+                   (ch == ';' && !literal && engine.CanTypeSemicolon(c.raw, c.caret))))) {
       if (c.raw.size() < 128) {
         c.raw.insert(c.caret++, 1, static_cast<char>(ch));
         Refresh(engine);

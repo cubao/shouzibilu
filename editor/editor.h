@@ -12,6 +12,7 @@
 
 #include "columns.h"
 #include "engine.h"
+#include "input_keys.h"
 
 namespace szvim {
 using Engine = naive_pinyin::EngineImpl;
@@ -28,7 +29,7 @@ struct Options {
   bool vim = true;
   bool line_numbers = true, expand_tab = true;
   std::string punct = "zh";
-  std::string paging = ",.";
+  std::string paging = kDefaultPagingKeys;
   std::map<std::string, std::string> mappings = {
       {",check", "✅"}, {",cross", "❌"}, {",star", "⭐"}, {",warn", "⚠️"}, {",ok", "🆗"}};
 };
@@ -41,6 +42,7 @@ struct Composition {
   std::vector<Candidate> candidates;
   std::vector<std::string> mapping_keys;
   bool dynamic() const { return !raw.empty() && raw.front() == ','; }
+  bool literal() const { return IsLiteralWord(raw); }
   size_t pages() const {
     return candidates.empty() ? 1 : (candidates.size() + page_size - 1) / page_size;
   }

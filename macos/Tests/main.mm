@@ -3,6 +3,7 @@
 #import "../Sources/AppDelegate.h"
 #import "../Sources/Engine.h"
 #import "../Sources/InputSession.h"
+#import "../Sources/Preferences.h"
 #import <InputMethodKit/InputMethodKit.h>
 
 #include "test_framework.h"
@@ -73,6 +74,11 @@ static NSEvent* Key(unsigned short code, NSString* chars, NSEventModifierFlags f
                            keyCode:code];
 }
 
+static void Type(SZBTestInput* input, SZBTestClient* client, NSString* text) {
+  for (NSUInteger i = 0; i < text.length; ++i)
+    ASSERT([input handleEvent:Key(0, [text substringWithRange:NSMakeRange(i, 1)]) client:client]);
+}
+
 static NSEvent* Flags(unsigned short code, NSEventModifierFlags flags) {
   return [NSEvent keyEventWithType:NSEventTypeFlagsChanged
                           location:NSZeroPoint
@@ -108,6 +114,96 @@ TEST(macos, regular_input_still_composes_and_switches_language) {
   ASSERT(!send(Flags(kVK_Control, NSEventModifierFlagControl)));
   ASSERT(!send(Flags(kVK_Control, 0)));
   ASSERT(app.asciiMode);
+}
+
+TEST(macos, hyphenated_words_stay_marked_until_committed) {
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  auto input = [[SZBTestInput alloc] initWithApp:app];
+  auto client = [[SZBTestClient alloc] init];
+  NSUInteger before = app.engine.queryGeneration;
+  Type(input, client, @"time-to-go");
+  ASSERT([client.view.string isEqual:@"time-to-go"]);
+  ASSERT(NSEqualRanges(client.markedRange, NSMakeRange(0, 10)));
+  ASSERT([input handleEvent:Key(kVK_Return, @"\r") client:client]);
+  ASSERT(!client.view.hasMarkedText);
+  Type(input, client, @"ni-hao ");
+  ASSERT([client.view.string isEqual:@"time-to-goni-hao"]);
+  ASSERT(!client.view.hasMarkedText);
+  ASSERT_EQ(app.engine.queryGeneration, before);
+
+  Type(input, client, @"ni-");
+  ASSERT([input handleEvent:Key(kVK_LeftArrow, @"") client:client]);
+  ASSERT([input handleEvent:Key(kVK_Space, @" ") client:client]);
+  ASSERT([client.view.string isEqual:@"time-to-goni-haoni-"]);
+  Type(input, client, @"ni-");
+  ASSERT([input handleEvent:Key(kVK_Delete, @"") client:client]);
+  Type(input, client, @"hao ");
+  ASSERT([client.view.string isEqual:@"time-to-goni-haoni-你好"]);
+}
+
+TEST(macos, paging_preferences_apply_and_reload) {
+  NSURL* dir = [gSupportDir URLByAppendingPathComponent:@"paging" isDirectory:YES];
+  auto app = [[SZBTestApp alloc] init];
+  app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:dir bundle:gBundle];
+  auto prefs = [[SZBPreferences alloc] initWithEngine:app.engine];
+  NSPopUpButton* paging = [prefs valueForKey:@"paging"];
+  NSTextField* custom = [prefs valueForKey:@"pagingCustom"];
+  NSButton* apply = [prefs valueForKey:@"apply"];
+  ASSERT([paging.selectedItem.representedObject isEqual:@",.[]"]);
+  ASSERT(custom.hidden);
+  auto choose = ^(NSString* keys) {
+    NSInteger index = [paging indexOfItemWithRepresentedObject:keys];
+    ASSERT(index >= 0);
+    [paging selectItemAtIndex:index];
+    ASSERT([paging sendAction:paging.action to:paging.target]);
+  };
+  auto input = [[SZBTestInput alloc] initWithApp:app];
+  auto client = [[SZBTestClient alloc] init];
+  auto row = ^NSInteger { return [[input valueForKey:@"selectedRow"] integerValue]; };
+  Type(input, client, @"ni.");
+  ASSERT_EQ(row(), 1);
+  Type(input, client, @",]");
+  ASSERT_EQ(row(), 4);
+  ASSERT([input handleEvent:Key(kVK_Escape, @"") client:client]);
+
+  choose(@"-=");
+  ASSERT([apply sendAction:apply.action to:apply.target]);
+  ASSERT([[app.engine readConfiguration:nil][@"paging_keys"] isEqual:@"-="]);
+  Type(input, client, @"ni=");
+  ASSERT_EQ(row(), 4);
+  Type(input, client, @"-");
+  ASSERT_EQ(row(), 0);
+  Type(input, client, @".");
+  ASSERT([client.view.string isEqual:@"你。"]);
+
+  choose(@"none");
+  ASSERT([apply sendAction:apply.action to:apply.target]);
+  Type(input, client, @"ni");
+  ASSERT([input handleEvent:Key(kVK_PageDown, @"") client:client]);
+  ASSERT_EQ(row(), 4);
+  ASSERT([input handleEvent:Key(kVK_PageUp, @"") client:client]);
+  ASSERT_EQ(row(), 0);
+  Type(input, client, @"]");
+  ASSERT([client.view.string isEqual:@"你。你】"]);
+
+  choose(@"");
+  ASSERT(!custom.hidden);
+  custom.stringValue = @"<<";
+  ASSERT([apply sendAction:apply.action to:apply.target]);
+  ASSERT([app.engine.pagingKeys isEqual:@"none"]);
+  ASSERT([[app.engine readConfiguration:nil][@"paging_keys"] isEqual:@"none"]);
+  custom.stringValue = @"<>";
+  ASSERT([apply sendAction:apply.action to:apply.target]);
+  ASSERT([app.engine reload:nil]);
+  ASSERT([app.engine.pagingKeys isEqual:@"<>"]);
+  Type(input, client, @"ni>");
+  ASSERT_EQ(row(), 4);
+  Type(input, client, @"<");
+  ASSERT_EQ(row(), 0);
+  auto reopened = [[SZBPreferences alloc] initWithEngine:app.engine];
+  NSTextField* restored = [reopened valueForKey:@"pagingCustom"];
+  ASSERT(!restored.hidden && [restored.stringValue isEqual:@"<>"]);
 }
 
 TEST(macos, punctuation_style_maps_symbols_and_traditional_quotes) {

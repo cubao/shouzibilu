@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 //   punct            标点风格：zh（默认）、tw 或 en。
 @property(nonatomic, readonly) NSURL* supportDir;
 @property(nonatomic, readonly) SZBKeyboard* keyboard;
+// config.json 的 paging_keys，未指定时使用默认的候选导航键。
+@property(nonatomic, readonly, copy) NSString* pagingKeys;
 // Increments whenever the loaded configuration, dictionary, or user
 // frequency overlay changes. Input sessions use it to invalidate caches.
 @property(nonatomic, readonly) NSUInteger queryGeneration;
