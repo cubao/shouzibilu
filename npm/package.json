@@ -1,6 +1,6 @@
 {
   "name": "@cubao/naive-pinyin",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "手自笔录 · C++ / WASM 模态编辑与中文输入法，内置万象 Lite 词典，支持 textarea、全拼、双拼与整句候选",
   "main": "index.js",
   "types": "index.d.ts",
