@@ -11,24 +11,18 @@ struct LatticeOptions {
 
   bool opens_sentence = false;  // 编辑器根据光标前的文字判断句首
   int beam = 32;      // 每列保留的假设数
-  int nbest = 6;      // 解出的整句路径数（trigram 重排需要比展示更多的路径）
+  int nbest = 6;      // 解出的整句路径数
   int max_entries_per_edge = 12;  // 每条词边摊进词格的词条上限（按分取前几）
-  int max_alternates = 2;  // 主切分之外的备选切分数（每个递补 ≤2 条整句，
-                           // 修 fangan 被最少段定成 fan|gan 后方案缺位）
+  int max_alternates = 1;  // 较长切分每列保留的路径数，也是其在 n-best 中的上限
 
-  double bigram_weight = 2.0;    // bigram 增量权重（进搜索）
-  double trigram_weight = 1.0;   // trigram 增量权重（对 n-best 重排）
+  double grammar_weight = 0.25;  // 万象跨词搭配加分
   double phrase_bonus = 20.0;    // 多字词每个额外音节的奖励
 
-  // 词典 score（0..1000，自然对数归一）→ ln 域的线性映射。
-  // msime 原始量纲：单字 ln(w)-ln(1e6)（w 为语料字频，25 亿语料的「的」≈1e8），
-  // 多字词 ln(w)+phrase_bonus×(音节数−1)（w 为词权重）。
-  // 两档 span 同取 ln(1e8)（8105 字表的顶频字量级）：实测词组 span 低于
-  // 单字时，高频词组被压低，「你好是饥饿」这类换切分的字链会顶掉
-  // 「你好世界」（regression: nihaoshijie）。
-  double unigram_char_span = 18.4;    // 单字分 1000 → 语料顶频字
-  double unigram_char_floor = -13.8;  // -ln(1e6)：单字整体压到多字词之下
-  double unigram_phrase_span = 18.4;  // 多字词分 1000 → 顶频词
+  // 万象的单字、词组已分别处理频率，转换时共用 18.4 的 ln 跨度。
+  // 单字仅略微降权。过大的单字惩罚会使罕见整词压过常用字组合。
+  double unigram_char_span = 18.4;
+  double unigram_char_floor = -2.0;
+  double unigram_phrase_span = 18.4;
 
   // 用户调频在 ln 域的加成：min(personal_max, 0.005 × boost) × personal_weight。
   // boost 是 0..600 的 score 域加分（UserFreq），0.005 使满档 ≈ 3.0 → 封顶 2.5。

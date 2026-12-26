@@ -81,8 +81,8 @@ build/macos/Shouzibilu.app/Contents/MacOS/Shouzibilu --settings
 同一行输入 `ian/iang,uan/uang`。规则也能直接编辑 `config.json` 的 `fuzzy` 数组，
 每项是 `["from", "to"]`。输入规则对称生效。
 
-`dictionary` 为 `default` 时使用内置码表。将完整码表放入 `dictionaries/` 后，可以在输入法菜单的「码表」子菜单或设置窗口选择它。完整码表会替换内置码表。
-根目录的 `*.dict.txt` 仍然只在默认码表模式下作为附加词表加载。`bigram.bin` 可以覆盖内置语言模型，`user_freq.json` 保存调频和自造词。
+`dictionary` 为 `default` 时使用内置万象 Lite 简体码表。将完整码表放入 `dictionaries/` 后，可以在输入法菜单的「码表」子菜单或设置窗口选择它。完整码表会替换内置码表。
+根目录的 `*.dict.txt` 仍然只在默认码表模式下作为附加词表加载。拼句使用内置的万象 LTS 紧凑搭配模型，`user_freq.json` 保存调频和自造词。
 文本码表首次加载后会在旁边生成 `.npdict` 缓存。输入法菜单中的「重新加载词库与配置」会重新读取这些文件。
 
 ## 验证

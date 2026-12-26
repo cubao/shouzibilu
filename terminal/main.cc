@@ -32,7 +32,7 @@ void Help() {
   --novim                    ordinary editor mode without Vim commands
   --english                 start Insert in English
   --punct STYLE              zh (default), tw (traditional) or en (English)
-  --no-lm                   disable the bigram language model
+  --no-lm                   disable the Wanxiang language model
   --dict PATH               use an external complete dictionary, with an automatic cache
   --fuzzy PAIRS              enable pairs such as in/ing,an/ang (repeatable)
   --no-fuzzy                 disable all fuzzy pairs
@@ -53,8 +53,9 @@ void Help() {
   :set noet / :set et literal Tab / spaces (ts=sw=4). :w [file] save, :q, :wq, :q! discard.
   :Te / :Le open the current document directory. In a directory: Enter open/expand,
   n new file, r rename, d delete, gt/gT switch tabs.
-  GPL-3.0. Dictionary: msime-dictionary dict-v2.1.21.
-  Bigram subset: Chinese Wikipedia contributors, CC BY-SA 4.0.)");
+  GPL-3.0. Toneless dictionary and compact grammar adapted from Wanxiang Lite and LTS.
+  Data by amzxyz and contributors, https://github.com/amzxyz/rime-wanxiang-data
+  CC BY 4.0 https://creativecommons.org/licenses/by/4.0/)");
 }
 
 std::string Default(const char* name, const char* fallback) {

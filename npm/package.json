@@ -1,7 +1,7 @@
 {
   "name": "@cubao/naive-pinyin",
-  "version": "0.9.9",
-  "description": "手自笔录 · C++ / WASM 模态编辑与中文输入法，支持 textarea、全拼、双拼与整句候选",
+  "version": "0.10.0",
+  "description": "手自笔录 · C++ / WASM 模态编辑与中文输入法，内置万象 Lite 词典，支持 textarea、全拼、双拼与整句候选",
   "main": "index.js",
   "types": "index.d.ts",
   "exports": {
@@ -12,7 +12,7 @@
     "./naive_pinyin.wasm": "./naive_pinyin.wasm",
     "./ziranma.json": "./ziranma.json",
     "./naive_pinyin.dict.txt": "./naive_pinyin.dict.txt",
-    "./naive_pinyin.bigram.bin": "./naive_pinyin.bigram.bin",
+    "./wanxiang.gram.bin": "./wanxiang.gram.bin",
     "./browser": {
       "types": "./browser.d.mts",
       "default": "./browser.mjs"
@@ -27,7 +27,7 @@
     "naive_pinyin.wasm",
     "ziranma.json",
     "naive_pinyin.dict.txt",
-    "naive_pinyin.bigram.bin",
+    "wanxiang.gram.bin",
     "README.md",
     "browser.mjs",
     "browser.d.mts",

@@ -245,7 +245,9 @@ std::unordered_map<std::string, std::string> ShuangpinMap(std::string name) {
   std::unordered_map<std::string, std::string> codes;
   for (const auto& syllable : SyllableSet()) {
     // Choose the dictionary spellings deterministically, even with unordered iteration.
-    if (syllable == "lo" || syllable == "lue" || syllable == "nue" ||
+    // Wanxiang's interjections hm and ng have no corresponding keyboard finals.
+    if (syllable == "hm" || syllable == "ng" || syllable == "lo" ||
+        syllable == "lue" || syllable == "nue" ||
         (name == "shoudao" && syllable == "den"))
       continue;
     std::string initial, final;

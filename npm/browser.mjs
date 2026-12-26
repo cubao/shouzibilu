@@ -7,7 +7,7 @@ const mounted = new WeakSet();
 const assets = {
   wasm: ["naive_pinyin.wasm", new URL("./naive_pinyin.wasm", import.meta.url)],
   dict: ["naive_pinyin.dict.txt", new URL("./naive_pinyin.dict.txt", import.meta.url)],
-  lm: ["naive_pinyin.bigram.bin", new URL("./naive_pinyin.bigram.bin", import.meta.url)],
+  lm: ["wanxiang.gram.bin", new URL("./wanxiang.gram.bin", import.meta.url)],
   ziranma: ["ziranma.json", new URL("./ziranma.json", import.meta.url)],
 };
 

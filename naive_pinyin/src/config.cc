@@ -136,8 +136,7 @@ void ParseLattice(const yyjson_val* value, Config* cfg) {
   set_int("nbest", &cfg->lattice.nbest);
   set_int("max_entries_per_edge", &cfg->lattice.max_entries_per_edge);
   set_int("max_alternates", &cfg->lattice.max_alternates);
-  set_real("bigram_weight", &cfg->lattice.bigram_weight);
-  set_real("trigram_weight", &cfg->lattice.trigram_weight);
+  set_real("grammar_weight", &cfg->lattice.grammar_weight);
   set_real("phrase_bonus", &cfg->lattice.phrase_bonus);
   set_real("unigram_char_span", &cfg->lattice.unigram_char_span);
   set_real("unigram_char_floor", &cfg->lattice.unigram_char_floor);

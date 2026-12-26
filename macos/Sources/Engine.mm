@@ -221,14 +221,11 @@ withIntermediateDirectories:YES
     }
   }
 
-  // 优先使用用户的全量表。缺失、损坏或主动关闭时沿用 unigram。
   if ([SZBLEngine usesLanguageModel:cfg]) {
-    NSURL* builtin = [_bundle URLForResource:@"naive_pinyin.bigram" withExtension:@"bin"];
-    NSURL* user = [_supportDir URLByAppendingPathComponent:@"bigram.bin"];
-    NSData* lm = [NSData dataWithContentsOfURL:user];
-    if (!lm.length && builtin) lm = [NSData dataWithContentsOfURL:builtin];
+    NSURL* builtin = [_bundle URLForResource:@"wanxiang.gram" withExtension:@"bin"];
+    NSData* lm = builtin ? [NSData dataWithContentsOfURL:builtin] : nil;
     if (!lm.length || !np_load_lm(next.get(), (const char*)lm.bytes, (int)lm.length))
-      NSLog(@"Shouzibilu: no valid bigram, using unigram");
+      NSLog(@"Shouzibilu: no valid Wanxiang grammar, using unigram");
   }
   if (persist) {
     NSData* data =

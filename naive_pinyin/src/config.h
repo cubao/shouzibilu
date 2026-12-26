@@ -35,7 +35,7 @@ struct Config {
   UserBoostParams user_boost;
   std::vector<UserFreqEntry> user_freq;
 
-  // 词格解码参数（bigram/trigram 表经 np_load_lm/np_load_trigram 载入；
+  // 词格解码参数（万象搭配表经 np_load_lm 载入，
   // lattice.enabled=false 时即使表在位也走 unigram DP）。
   LatticeOptions lattice;
 

@@ -87,11 +87,17 @@ const PORT = process.env.E2E_PORT || 8971;
   page.on("pageerror", (e) => { console.log("PAGE ERROR:", e.message); failures++; });
 
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: "load" });
-  await page.waitForFunction(() =>
-    document.getElementById("status").textContent.includes("词典"), { timeout: 30000 });
+  const waitForData = () => page.waitForFunction(() =>
+    /万象 Lite 词典.*语言模型/.test(document.getElementById("status").textContent));
+  await waitForData();
 
   const badge = () => page.textContent("#mode");
   const value = () => page.inputValue("#editor");
+  const setDoc = (v2, p) => page.evaluate(([v3, p3]) => {
+    const ed = document.getElementById("editor");
+    ed.value = v3; ed.selectionStart = ed.selectionEnd = p3; ed.focus();
+    ed.dispatchEvent(new Event("input"));   // 触发 undo/高亮/行号刷新
+  }, [v2, p]);
   const popupVisible = () => page.isVisible(".ime-popup");
   const popupText = () => page.textContent(".ime-popup").catch(() => "");
   // 找候选文字对应的序号（1-9），找不到返回 null
@@ -146,11 +152,13 @@ const PORT = process.env.E2E_PORT || 8971;
       const {x, y} = document.querySelector(selector).getBoundingClientRect();
       return [x, y];
     }));
+  await page.check("#vim");
   const normalPositions = await toolbarPositions();
   await page.keyboard.press("Control+v");
   check("窄屏切到块选时工具栏和正文位置稳定", await badge() === "VISUAL BLOCK" &&
     JSON.stringify(normalPositions) === JSON.stringify(await toolbarPositions()));
   await page.keyboard.press("Escape");
+  await page.uncheck("#vim");
   await page.setViewportSize(initialSize);
   await page.evaluate(() => {   // 清场进入后续测试
     const ed = document.getElementById("editor");
@@ -164,6 +172,12 @@ const PORT = process.env.E2E_PORT || 8971;
     return getComputedStyle(ed).caretColor !== "transparent";
   }));
   await setDoc("", 0);
+  await page.keyboard.type("wanxiangpinyin ");
+  check("万象 Lite 全拼词条上屏", await value() === "万象拼音", await value());
+  await setDoc("", 0);
+  await page.keyboard.type("wokuaibuzouguolai ");
+  check("万象搭配模型参与整句排序", await value() === "我快步走过来", await value());
+  await setDoc("", 0);
   await page.keyboard.press("Shift+Digit4");
   await page.keyboard.press("Shift+Digit6");
   await page.keyboard.press("Backslash");
@@ -175,6 +189,8 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.press("Backslash");
   check("英文标点保留 ASCII", await value() === "$^\\", await value());
   await page.selectOption("#punct", "zh");
+  await setDoc("", 0);
+  await page.selectOption("#scheme", "ziranma");
   await page.check("#vim");
   check("打开 vim 后进入 NORMAL", (await badge()) === "NORMAL");
   await page.keyboard.press("i");
@@ -287,11 +303,6 @@ const PORT = process.env.E2E_PORT || 8971;
 
   // ---------- 8.5 修复回归：dgg / cc / 动态词 Enter / yy+p / text object / f,t / >>,<< ----------
   await page.selectOption("#layout", "qwerty");   // 第 8 节切过 dvorak4tzx，切回来
-  const setDoc = (v2, p) => page.evaluate(([v3, p3]) => {
-    const ed = document.getElementById("editor");
-    ed.value = v3; ed.selectionStart = ed.selectionEnd = p3; ed.focus();
-    ed.dispatchEvent(new Event("input"));   // 触发 undo/高亮/行号刷新
-  }, [v2, p]);
   const curPos = () => page.evaluate(() => document.getElementById("editor").selectionStart);
 
   await page.keyboard.press("Escape");
@@ -434,10 +445,11 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.keyboard.type("nihcuijp ");
   check("小鹤双拼与键面同步", await value() === "北京你好世界" &&
     (await hintFor("c"))?.includes("ao"), await value());
-  await page.keyboard.type("nb]]]]");
+  await page.keyboard.type("nb]]]]]");
   const xiaoheEnd = await popupText();
   await page.keyboard.type(".]");
-  check("小鹤双拼在 5/5 停住", xiaoheEnd.includes("5/5页") && await popupText() === xiaoheEnd, xiaoheEnd);
+  check("小鹤双拼在 6/6 停住", xiaoheEnd.includes("6/6页") && await popupText() === xiaoheEnd, xiaoheEnd);
+  await page.keyboard.press("[");
   const rare = page.locator(".ime-cand").filter({ hasText: /𠽝|U\+20F5D/ });
   if (await rare.count() === 1) await rare.click();
   check("缺字提示不改变候选原文", (await value()).endsWith("𠽝"), await value());
@@ -1103,9 +1115,15 @@ const PORT = process.env.E2E_PORT || 8971;
     document.getElementById("mappings").value = '{",draft-test": "✍"}';
     window.dispatchEvent(new Event("pagehide"));
   });
+  const dataRequests = [];
+  await page.route("**/data/*", route => {
+    dataRequests.push(route.request().url());
+    return route.continue();
+  });
   await page.reload({ waitUntil: "load" });
-  await page.waitForFunction(() =>
-    document.getElementById("status").textContent.includes("词典"), { timeout: 30000 });
+  await waitForData();
+  check("重载复用万象词典与搭配模型缓存", !dataRequests.length, dataRequests.join(", "));
+  await page.unroute("**/data/*");
   check("重载后编辑器内容恢复", (await value()) === "持久化测试内容", await value());
   check("网页保留 number 和 expandtab 偏好", !(await page.isVisible(".ime-gutter")) &&
     !(await page.isChecked("#lineNumbers")) && !(await page.isChecked("#expandTab")));
@@ -1118,8 +1136,7 @@ const PORT = process.env.E2E_PORT || 8971;
   await setDoc("被覆盖的内容", 0);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await page.reload({ waitUntil: "load" });
-  await page.waitForFunction(() =>
-    document.getElementById("status").textContent.includes("词典"), { timeout: 30000 });
+  await waitForData();
   check("重置前内容已持久化", (await value()) === "被覆盖的内容", await value());
   page.once("dialog", (d) => d.accept());
   await page.click("#resetBtn");
@@ -1145,6 +1162,9 @@ const PORT = process.env.E2E_PORT || 8971;
         await page.textContent(".ime-status") === "INSERT · 中");
   check("npm input 事件和学习数据", await page.evaluate(() =>
     window.changes === 1 && window.attached.dumpUser().some(item => item.word === "你好")));
+  await page.keyboard.type("wokuaibuzouguolai");
+  check("npm 浏览器入口加载万象搭配模型", await candIndex("我快步走过来") === 1, await popupText());
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.keyboard.type("0x");
   check("npm 普通模式 x", await page.inputValue("#source") === "好");
@@ -1174,7 +1194,7 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.route("**/static-assets/*", route => {
     const name = new URL(route.request().url()).pathname.split("/").pop();
     assetRequests.push(name);
-    if (name === "naive_pinyin.bigram.bin") return route.abort();
+    if (name === "wanxiang.gram.bin") return route.abort();
     return route.continue({url: new URL(pkg + name, page.url()).href});
   });
   await page.evaluate(async () => {
@@ -1185,7 +1205,7 @@ const PORT = process.env.E2E_PORT || 8971;
   await page.locator(".ime-cand").first().click();
   check("npm 容器挂载、无 LM 双拼点选", await page.inputValue("#mount textarea") === "你好");
   check("npm 跨目录加载静态资源和 WASM",
-        ["naive_pinyin.wasm", "naive_pinyin.dict.txt", "naive_pinyin.bigram.bin", "ziranma.json"]
+        ["naive_pinyin.wasm", "naive_pinyin.dict.txt", "wanxiang.gram.bin", "ziranma.json"]
           .every(name => assetRequests.includes(name)), assetRequests.join(","));
   await page.evaluate(() => window.attached.destroy());
   check("npm 容器清理", await page.locator("#mount textarea").count() === 0);

@@ -1,11 +1,10 @@
 build/
 __pycache__/
 .DS_Store
-# msime 全量表/词典 db（make lm-download / msime-dict-download 下载, 不入库;
-# 紧凑档 naive_pinyin.bigram.bin 与转换产物 naive_pinyin.dict.txt 入库）
-data/msime-bigram.bin
-data/msime-trigram.bin
-data/msime-pinyin.db
+# 本地数据库、模型原档及编译缓存。只跟踪生成的万象紧凑模型。
+data/*.db
+data/*.bin
+!data/wanxiang.gram.bin
 
 # 外部码表自动生成的本地二进制缓存
 *.npdict

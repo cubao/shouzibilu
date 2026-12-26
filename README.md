@@ -8,7 +8,7 @@
 即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
 终端、Python、网页和 [macOS 输入法](macos/README.md) 共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
-词典、九种双拼方案、键盘布局和紧凑语言模型都随项目提供，可离线使用。
+内置万象 Lite 简体词库和万象搭配模型，支持全拼和九种双拼，离线可用。输入拼音时无需声调或辅助码。
 
 ## 编译独立编辑器
 
@@ -19,7 +19,7 @@ make -j4 vim
 ./build/native/szvim note.txt
 ```
 
-可以把 `build/native/szvim` 单独复制到 PATH 里的任意目录。它约 32 MiB，含词典和模型，
+可以把 `build/native/szvim` 单独复制到 PATH 里的任意目录。它约 60 MiB，含词典和模型，
 运行时无需 Vim、Python、Node、SQLite 或仓库目录。也可用 CMake 构建。
 
 ```sh
@@ -60,7 +60,7 @@ cmake --build build/cmake --parallel
 | `--keyboard-layout 布局或路径` | 默认 `qwerty`，也可写 `--layout` 或 `--keyboardlayout` |
 | `--export-layout 布局 [文件]` | 导出内置键位表，省略文件时写到标准输出 |
 | `--english` | 第一次进入 Insert 时使用英文 |
-| `--no-lm` | 跳过 bigram，使用 unigram 分段解码 |
+| `--no-lm` | 跳过万象搭配模型，只按词频分段解码 |
 | `--fuzzy PAIRS` | 开启模糊音规则，例如 `in/ing,an/ang`，可重复传入 |
 | `--no-fuzzy` | 清除环境变量和此前参数提供的全部模糊音规则 |
 | `:w` / `:w 新路径` | 保存 / 另存并切换到新路径，拒绝覆盖另一个已有文件 |
@@ -300,13 +300,13 @@ make vim-test             # 真实进程和伪终端，含读写、修饰键、�
 make vim-dist             # 把单文件程序及许可打包到 dist/
 make regression           # 同时跑无 LM 和有 LM 的排序回归
 make cli
-./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie "xi'an"
+./build/native/cli --lm data/wanxiang.gram.bin data/naive_pinyin.dict.txt '{}' wanxiangpinyin "xi'an"
 
 # szvim 运行时选择一份完整码表，首次加载后会自动生成 .npdict 缓存
 szvim --dict ./my.dict.txt notes.txt
 
 make layouts              # 修改 ime-editor.js 布局后，同步终端和 macOS 用的键位表
-make ziranma              # 从 C++ 双拼定义更新兼容用自然码 JSON
+make ziranma              # 从 C++ 双拼定义更新自然码 JSON
 make wasm smoke           # 需 em++，构建并用 Node 验证
 make npm-test             # 组装 npm/ 并验证引擎和编辑会话
 make npm-pack             # 自测通过后在 dist/ 生成 .tgz
@@ -373,56 +373,60 @@ npm 先离线安装并测试实际的 `.tgz`，再上传同一文件。也可以
 检查登录状态，必要时运行 `npm login --registry=https://registry.npmjs.org`。
 确认版本后运行 `make npm-publish`。同一个版本只需发布一次。
 
-## 水杉词库与排序
+## 万象 Lite 词库与排序
 
-词表与语言模型锁定到水杉官方 [dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。
-日常编译直接使用入库产物。只有更新或复现数据时才需要以下步骤。
+所有客户端共用一份简体词库和一份搭配模型。全拼输入 `wanxiangpinyin`，自然码输入
+`wjxdpnyn`，都会得到“万象拼音”。拼音键无声调和辅助码，ü 写作 `v`。
+全拼 `luewei` 和 `lvewei` 都能输入“略微”，调频统一记在 `lve wei` 下。
 
-```sh
-make msime-dict-download lm-download
-make dict lm
-```
+- `data/naive_pinyin.dict.txt` 来自[万象 Lite 的默认列表](https://github.com/amzxyz/rime-wanxiang/blob/1cfd0b0aef6f1be3cdf31b9240370135eb77ebc0/custom/wanxiang_lite.dict.yaml)。
+  按顺序读取[字表、基础、错音、多音、地名、名人和艺人](https://github.com/amzxyz/rime-wanxiang-data/tree/20836e9d4fad502e2804e0a6b91c1072312b2bdc/dicts)七张表，
+  合并去调后相同的读音和词，取最高权重。同音词按原始权重降序排列，权重相同时保留源表顺序。
+  共有 1,493,612 个拼音键、1,753,379 个词条，约 47.0 MiB。
+- `data/wanxiang.gram.bin` 从[万象简体 LTS 模型](https://github.com/amzxyz/rime-wanxiang-data/releases/tag/LTS)
+  `wanxiang-lts-zh-hans.gram` 提取。按长度筛选 2–6 字的搭配和句尾记录，保留 1,899,142 项，
+  增量以 1/8 为单位量化，共约 12.0 MiB。运行时直接查询这份紧凑表，无需安装 Rime。
 
-下载文件的 SHA-256 记录在 `tools/msime-dict.sha256` 和 `tools/msime-ngram.sha256`。
-转换后有 760,730 个拼音键、870,281 条词，每键最多 32 条。分数为
-`round(1000 × ln(weight) / 18.4)`，量化到 0–1000。v3 词典分数后的 `!` 标记
-来自上游的拼句排除规则，这些词仍可直接输入。
+词典 v3 的分数为 `round(1000 × ln(max(1, weight)) / 18.4)`，上限 1000。
+缺失、异常或零权重的词条保留为 0 分。用户词典的分数后可加 `!`，仅排除自动拼句，仍能直接选词。
+完整命中词典的候选优先，之后是词格整句和前缀词。词格先找词典能覆盖的最长输入，
+同等覆盖下优先比较音节数最少的切分，结合词频、最近两个词与新词的搭配以及调频打分。
+模型缺失或校验失败时自动用同一份词典做 unigram 分段解码。
 
-词格评分参考[水杉引擎 48939e0](https://github.com/metasequoiaime/msime/tree/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/lattice)。
-多字词奖励按额外音节数计算，bigram 只使用正增量，另有句首、句尾语气词和叠词处理。
-内置紧凑 bigram 的筛选条件为绝对增量至少 1.0，共 557,858 项，约 6.4 MiB。
-全量 trigram 可通过 `np_load_trigram` 加载。bigram 未加载或校验失败时自动回到 unigram DP。
+### 重建数据
+
+普通构建使用仓库内的成品。需要重建时，在项目根目录执行 `make dict`，会同时生成上述两个文件。
+转换器优先读取 `../rime-wanxiang-data/dicts/`。没有同级仓库时自动下载固定提交的七张表。
+LTS 模型首次重建时下载，原始文件缓存在 `build/wanxiang-data/`。
+[词表清单](tools/wanxiang-dict.sha256)和[转换脚本](tools/build_dict_wanxiang.py)记录源文件的 SHA-256。
+核验与转换全部成功后才替换成品。更新数据后运行 `make regression` 和 `make wasm smoke`。
 
 ### 公开样例复测
 
-两次都使用各版本的紧凑 bigram 和空白用户词频。每个候选须消耗全部输入并与目标文本相同才算命中。
-基线为本仓库 `682af46`，新版本保留水杉新版同音词权重。
+取[历史评测集 48939e0](https://github.com/metasequoiaime/msime/tree/48939e0bf2341ceb47064ec1306c98088ca91ad8/resources/eval)，
+使用各版本内置词典与模型，全拼、无用户学习记录。候选须消耗全部输入并与目标文本完全相同。
 
-| 水杉测试集 | 条数 | 旧版首选 | 新版首选 | 旧版前五 | 新版前五 |
-|---|---:|---:|---:|---:|---:|
-| 全拼词语 quanpin-words-v2 | 23,295 | 80.11% | 77.73% | 98.38% | 98.45% |
-| 语气词 sentences-particles-v1 | 103 | 74.76% | 88.35% | 96.12% | 97.09% |
-| 普通句 sentences-neutral-v1 | 1,105 | 48.87% | 53.94% | 84.98% | 82.90% |
+| 测试集 | 条数 | f45769d 首选 | 万象首选 | f45769d 前五 | 万象前五 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| quanpin-words-v2 | 23,295 | 77.73% | 76.93% | 98.45% | 98.08% |
+| sentences-neutral-v1 | 1,105 | 53.94% | 65.16% | 82.90% | 90.59% |
+| sentences-particles-v1 | 103 | 88.35% | 91.26% | 97.09% | 100.00% |
 
-普通句和语气词首选命中率提高，全拼词语首选和普通句前五命中率下降。
-这些是固定样例的结果，个人输入习惯和调频会影响实际排序。
+两组整句的命中率提高，单词组略降。单词首选变化主要来自同音词的权重差异。
+用含 `input` 和 `gold` 两列的 TSV 可以复测，样例文件由评测者提供。
 
 ```sh
-# 使用水杉 48939e0 的 resources/eval 目录
 make cli
-python3 tools/eval_msime.py ../msime/resources/eval
+python3 tools/evaluate.py /path/to/eval/quanpin-words-v2.tsv \
+  /path/to/eval/sentences-neutral-v1.tsv /path/to/eval/sentences-particles-v1.tsv
 ```
 
 ## 数据来源与许可
 
-代码按 **GPL-3.0-only** 分发，见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)。
-词格解码、评分系数与 MSNG 表格式移植自 [msime](https://github.com/metasequoiaime/msime)，
-具体落在 `naive_pinyin/src/lattice*` 和 `ngram.*`。双拼声韵母和零声母编码参考[水杉方案表](https://github.com/metasequoiaime/msime/blob/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/shuangpin/profile.rs)。
-[水杉词典的署名与修改说明](https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md)
-适用于由 `msime-pinyin.db` 转换的词表。
-语言模型由水杉从[中文维基百科贡献者的正文](https://dumps.wikimedia.org/zhwiki/20260901/)统计而得，
-按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供，裁剪方式见上文。
-再分发须保留署名和修改说明。
+万象词库和搭配模型由 amzxyz 与 [rime-wanxiang-data 贡献者](https://github.com/amzxyz/rime-wanxiang-data)
+提供，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 分发。
+再分发时请保留 [NOTICE.md](NOTICE.md) 中的来源、署名与修改说明。
+项目代码按 [GPL-3.0-only](LICENSE) 分发。词格解码与双拼键位的历史代码来源也列于 NOTICE.md。
 
 感谢 [librime](https://github.com/rime/librime) 提供音节切分与整句匹配的设计参考，
 yyjson 提供 JSON 解析与序列化。

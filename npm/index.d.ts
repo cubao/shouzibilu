@@ -39,6 +39,7 @@ declare module "@cubao/naive-pinyin" {
     fuzzy?: [string, string][];
     max_candidates?: number;
     segment_penalty?: number;
+    lattice?: boolean;
     user_boost?: { first?: number; inc?: number; max?: number };
     user_freq?: UserFreqEntry[];
     user_words?: { pinyin: string; word: string; freq?: number }[];
@@ -54,10 +55,9 @@ declare module "@cubao/naive-pinyin" {
     commit(segments: Segment[]): void;
     learnWord(key: string, word: string): void;
     dumpUser(): UserFreqEntry[];
-    /** 加载 bigram 语言模型（MSNG v1 表，可选）；失败返回 false 并保持
-     *  无语言模型的 unigram 解码。 */
+    /** 加载万象紧凑搭配模型，失败返回 false 并退回 unigram 解码。 */
     loadLm(data: Uint8Array | ArrayBuffer): boolean;
-    /** Node 快捷方式：加载包内 naive_pinyin.bigram.bin。 */
+    /** Node 快捷方式：加载包内 wanxiang.gram.bin。 */
     loadBundledLm(): boolean;
     destroy(): void;
   }

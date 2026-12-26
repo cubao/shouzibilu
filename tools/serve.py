@@ -5,7 +5,14 @@
 """
 
 import http.server
+import socketserver
 import sys
+
+
+class StaticServer(socketserver.ThreadingTCPServer):
+    # 静态文件不需要主机名。避免 HTTPServer 在离线环境等候反向 DNS。
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
@@ -19,6 +26,6 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    with http.server.ThreadingHTTPServer(("", port), NoCacheHandler) as srv:
+    with StaticServer(("", port), NoCacheHandler) as srv:
         print(f"http://localhost:{port}/")
         srv.serve_forever()

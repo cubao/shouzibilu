@@ -5,7 +5,6 @@
 #include <ankerl/unordered_dense.h>
 
 #include "lattice.h"
-#include "ngram.h"
 
 namespace naive_pinyin {
 
@@ -26,24 +25,20 @@ void EnumWordEdges(const Segmentation& seg, int pos, const Dict::Node* node,
                    int depth, int max_depth, const Matcher& matcher,
                    int start, std::string* key_path,
                    std::vector<WordEdge>* out) {
+  // 撇号只切分音节。把连续分隔符计入前一条边的 consumed，
+  // 避免在撇号两侧生成相同词边，占满整句候选的 beam。
+  while (seg.boundary[pos]) ++pos;
   if (!node->entries.empty()) {
-    out->push_back({start, pos, &node->entries, *key_path});
+    out->push_back({start, pos, depth, &node->entries, *key_path});
   }
   if (depth >= max_depth) return;
-  // apostrophe 对词边透明：用户的手动分词提示不应阻断整词匹配。
-  if (seg.boundary[pos]) {
-    EnumWordEdges(seg, pos + 1, node, depth, max_depth, matcher, start,
-                  key_path, out);
-    return;
-  }
   const size_t base_len = key_path->size();
   for (const SyllableEdge& e : seg.edges_from[pos]) {
     for (const std::string& v : matcher.Variants(e.syllable)) {
-      auto it = node->children.find(v);
-      if (it != node->children.end()) {
+      if (const auto* child = node->FindChild(v)) {
         if (!key_path->empty()) key_path->push_back(' ');
         *key_path += v;
-        EnumWordEdges(seg, e.end, it->second.get(), depth + 1, max_depth,
+        EnumWordEdges(seg, e.end, child, depth + 1, max_depth,
                       matcher, start, key_path, out);
         key_path->resize(base_len);
       }
@@ -143,73 +138,63 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
     return best;
   };
 
-  // ---- 词格 beam 解码（bigram/trigram 语言模型在位时）----
-  const bool lattice_on = lm_bigram_ != nullptr && lattice_opts_ != nullptr &&
-                          lattice_opts_->enabled;
-  if (lattice_on) {
+  // ---- 词格 beam 解码（万象语言模型在位时）----
+  if (grammar_ && !grammar_->empty() && lattice_opts_ && lattice_opts_->enabled) {
     std::vector<MatchCandidate> lattice_result = LatticeDecode(
-        seg, edges, *this, lm_bigram_, lm_trigram_, *lattice_opts_);
-    if (!lattice_result.empty()) {
-      // 候选编排（msime lattice/merge.rs 的语义：词格整句候选插在
-      // 连续的词典全键精确命中行之后，且权重不跨来源互比，列表顺序
-      // 即排序）：
-      //   1) 词典全键精确行（单个词条覆盖全部输入）按有效分降序；
-      //   2) 词格整句 n-best（去重）；
-      //   3) 词典前缀行（首音节词）按有效分降序填充。
-      const int m = lattice_result.front().consumed;
-      std::vector<MatchCandidate> merged;
-      ankerl::unordered_dense::set<std::string> seen;
+        seg, edges, *this, *grammar_, *lattice_opts_);
+    // 沿用 msime lattice/merge.rs 的顺序，精确词条、整句、前缀词分组排序。
+    // 若自动拼句被 ! 排除，仍展示可直接选的词条，不能借 DP 重新拼入。
+    const int m = lattice_result.empty() ? n : lattice_result.front().consumed;
+    std::vector<MatchCandidate> merged;
+    ankerl::unordered_dense::set<std::string> seen;
 
-      struct Row {
-        const WordEdge* edge;
-        const DictEntry* entry;
-      };
-      auto rows_sorted = [&](bool exact) {
-        std::vector<Row> rows;
-        for (const WordEdge& e : word_edges_from(0)) {
-          if ((e.end == m) != exact) continue;
-          for (const auto& entry : *e.entries) rows.push_back({&e, &entry});
-        }
-        std::stable_sort(rows.begin(), rows.end(),
-                         [&](const Row& a, const Row& b) {
-                           return effective(*a.edge, *a.entry) >
-                                  effective(*b.edge, *b.entry);
-                         });
-        return rows;
-      };
-
-      auto push_row = [&](const Row& r, double score) {
-        if (seen.insert(r.entry->word).second) {
-          MatchCandidate c;
-          c.text = r.entry->word;
-          c.consumed = r.edge->end;  // 选前缀词后还要保留余下的拼音
-          c.score = score;
-          c.segments.emplace_back(r.edge->key, r.entry->word);
-          merged.push_back(std::move(c));
-        }
-      };
-
-      for (const Row& r : rows_sorted(/*exact=*/true)) {
-        push_row(r, effective(*r.edge, *r.entry));
-      }
-      for (const MatchCandidate& s : lattice_result) {
-        if (static_cast<int>(merged.size()) >= max_candidates_) break;
-        if (seen.insert(s.text).second) merged.push_back(s);
-      }
-      if (static_cast<int>(merged.size()) < max_candidates_) {
-        for (const Row& r : rows_sorted(/*exact=*/false)) {
-          if (static_cast<int>(merged.size()) >= max_candidates_) break;
-          push_row(r, effective(*r.edge, *r.entry));
+    struct Row {
+      const WordEdge* edge;
+      const DictEntry* entry;
+      int score;
+    };
+    auto rows_sorted = [&](bool exact) {
+      std::vector<Row> rows;
+      for (const WordEdge& e : word_edges_from(0)) {
+        if ((e.end == m) != exact) continue;
+        for (const auto& entry : *e.entries) {
+          rows.push_back({&e, &entry, effective(e, entry)});
         }
       }
-      if (static_cast<int>(merged.size()) > max_candidates_) {
-        merged.resize(max_candidates_);
+      std::stable_sort(rows.begin(), rows.end(),
+                       [](const Row& a, const Row& b) { return a.score > b.score; });
+      return rows;
+    };
+
+    auto push_row = [&](const Row& r) {
+      if (seen.insert(r.entry->word).second) {
+        MatchCandidate c;
+        c.text = r.entry->word;
+        c.consumed = r.edge->end;  // 选前缀词后还要保留余下的拼音
+        c.score = r.score;
+        c.segments.emplace_back(r.edge->key, r.entry->word);
+        merged.push_back(std::move(c));
       }
-      return merged;
+    };
+
+    for (const Row& r : rows_sorted(/*exact=*/true)) {
+      if (static_cast<int>(merged.size()) >= max_candidates_) break;
+      push_row(r);
     }
-    // 词格没有解出路径（不应发生，与 DP 可达性一致）→ 落回 unigram DP。
+    for (const MatchCandidate& s : lattice_result) {
+      if (static_cast<int>(merged.size()) >= max_candidates_) break;
+      if (seen.insert(s.text).second) merged.push_back(s);
+    }
+    if (static_cast<int>(merged.size()) < max_candidates_) {
+      for (const Row& r : rows_sorted(/*exact=*/false)) {
+        if (static_cast<int>(merged.size()) >= max_candidates_) break;
+        push_row(r);
+      }
+    }
+    return merged;
   }
 
+  // 量化分数相同的同音词保持原始权重顺序，两次排序都要稳定。
   // ---- 前向 DP：fwd[i] = 到达 raw 下标 i 的最高分 ----
   std::vector<double> fwd(n + 1, kNegInf);
   fwd[0] = 0;
@@ -274,7 +259,7 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
     std::vector<const DictEntry*> sorted;
     sorted.reserve(e.entries->size());
     for (const auto& entry : *e.entries) sorted.push_back(&entry);
-    std::sort(sorted.begin(), sorted.end(),
+    std::stable_sort(sorted.begin(), sorted.end(),
               [&](const DictEntry* a, const DictEntry* b) {
                 return effective(e, *a) > effective(e, *b);
               });
@@ -297,7 +282,7 @@ std::vector<MatchCandidate> Matcher::Match(const std::string& input) const {
   }
 
   // 去重（同文本取最高分）+ 降序 + 截断。
-  std::sort(result.begin(), result.end(),
+  std::stable_sort(result.begin(), result.end(),
             [](const MatchCandidate& a, const MatchCandidate& b) {
               return a.score > b.score;
             });

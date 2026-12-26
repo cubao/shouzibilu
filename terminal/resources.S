@@ -1,8 +1,8 @@
 // Read-only assets for the standalone executable and Python extension.
-// .incbin keeps the compiler from parsing 30 MB of C++ literals.
+// .incbin keeps the compiler from parsing the data as C++ literals.
 #ifndef SZ_DICT
 #define SZ_DICT "data/naive_pinyin.dict.txt"
-#define SZ_BIGRAM "data/naive_pinyin.bigram.bin"
+#define SZ_GRAMMAR "data/wanxiang.gram.bin"
 #define SZ_LAYOUTS "data/keyboard-layouts.json"
 #endif
 
@@ -16,8 +16,8 @@
 
 .globl SYMBOL(sz_dictionary)
 .globl SYMBOL(sz_dictionary_end)
-.globl SYMBOL(sz_bigram)
-.globl SYMBOL(sz_bigram_end)
+.globl SYMBOL(sz_grammar)
+.globl SYMBOL(sz_grammar_end)
 .globl SYMBOL(sz_layouts)
 .globl SYMBOL(sz_layouts_end)
 
@@ -25,13 +25,13 @@
 // marker and two native-endian lengths survive stripping and code signing.
 .ascii "SZVIM:assets:v1\0"
 .long SYMBOL(sz_dictionary_end) - SYMBOL(sz_dictionary)
-.long SYMBOL(sz_bigram_end) - SYMBOL(sz_bigram)
+.long SYMBOL(sz_grammar_end) - SYMBOL(sz_grammar)
 SYMBOL(sz_dictionary):
 .incbin SZ_DICT
 SYMBOL(sz_dictionary_end):
-SYMBOL(sz_bigram):
-.incbin SZ_BIGRAM
-SYMBOL(sz_bigram_end):
+SYMBOL(sz_grammar):
+.incbin SZ_GRAMMAR
+SYMBOL(sz_grammar_end):
 SYMBOL(sz_layouts):
 .incbin SZ_LAYOUTS
 SYMBOL(sz_layouts_end):

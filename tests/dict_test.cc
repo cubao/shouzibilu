@@ -13,8 +13,7 @@ using naive_pinyin::Dict;
 namespace {
 
 const Dict::Node* Walk(const Dict::Node* node, const char* syl) {
-  auto it = node->children.find(syl);
-  return it == node->children.end() ? nullptr : it->second.get();
+  return node->FindChild(syl);
 }
 
 }  // namespace
@@ -73,6 +72,28 @@ TEST(dict, empty_load_fails) {
   Dict dict;
   ASSERT(!dict.Load("", 0));
   ASSERT(!dict.Load(nullptr, 0));
+}
+
+TEST(dict, unordered_overlays_preserve_siblings_and_descendants) {
+  Dict dict;
+  const std::string input =
+      "wan xiang pin yin\t万象拼音:207\nzhong\t中:850\nwan an\t晚安:550";
+  ASSERT(dict.Load(input.data(), input.size()));
+  dict.AddEntry("  wan  jia ", "万家", 400);
+  dict.AddEntry("an", "安", 500);
+  dict.AddEntry("wan xiang", "万象", 500);
+  auto bytes = dict.SerializeBinary();
+  Dict restored;
+  ASSERT(restored.LoadBinary(bytes.data(), bytes.size()));
+  for (auto* d : {&dict, &restored}) {
+    ASSERT_EQ(d->num_entries(), 6u);
+    ASSERT(d->HasEntry("an", "安"));
+    ASSERT(d->HasEntry("wan an", "晚安"));
+    ASSERT(d->HasEntry("wan jia", "万家"));
+    ASSERT(d->HasEntry("wan xiang", "万象"));
+    ASSERT(d->HasEntry("wan xiang pin yin", "万象拼音"));
+    ASSERT(d->HasEntry("zhong", "中"));
+  }
 }
 
 TEST(dict, binary_roundtrip_preserves_scores_and_exclusions) {
