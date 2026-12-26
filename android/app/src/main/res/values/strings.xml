@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">手自笔录</string>
+    <string name="subtype">中文拼音</string>
+    <style name="AppTheme" parent="AppThemeBase" />
+    <style name="AppThemeBase" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#006D61</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F3F6F3</item>
+        <item name="android:navigationBarColor">#1D292D</item>
+        <item name="android:statusBarColor">#F3F6F3</item>
+    </style>
+    <style name="KeyboardTheme" parent="android:style/Theme.InputMethod">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#006D61</item>
+    </style>
+</resources>

@@ -7,7 +7,8 @@
 按 Esc 回到 Normal，直接用 `hjkl`、`diw`、`f`、`r` 等命令。
 即便还在中文状态，Normal 和 Visual 的按键也不会触发拼音或中文标点。
 
-终端、Python、网页和 [macOS 输入法](macos/README.md) 共用一套 C++17 编辑逻辑与 `naive_pinyin` 引擎。
+终端、Python、网页、[macOS 输入法](macos/README.md) 和 [Android 输入法](android/README.md)
+共用 C++17 输入逻辑与 `naive_pinyin` 引擎。
 内置万象 Lite 简体词库和万象搭配模型，支持全拼和九种双拼，离线可用。输入拼音时无需声调或辅助码。
 
 ## 编译独立编辑器
@@ -226,6 +227,18 @@ make macos-install  # 安装或更新用户目录中的输入法，再从系统�
 ```
 
 输入法只处理当前应用交给它的组字和候选事件，不读取或改写应用中的其它文本。详见[输入法说明](macos/README.md)。
+
+## Android 系统输入法
+
+手机上使用[四向滑键](docs/mobile-keyboard/README.md)。点按键组查看放大镜，斜滑到四角选键，松手输入。
+方向键独立，按住连续移动。默认自然码，支持全拼和九种双拼。
+
+```sh
+make android       # 生成可侧载的 dist/shouzibilu-android.apk
+make android-test  # 在开发机对比移动端与桌面端候选
+```
+
+安装后打开「手自笔录」，按提示启用、切换并试写。详见[构建与试用说明](android/README.md)。
 
 ## Python 和 pip
 

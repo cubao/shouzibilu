@@ -23,6 +23,24 @@
 （GPL-3.0）。[双拼键位表](https://github.com/metasequoiaime/msime/blob/48939e0bf2341ceb47064ec1306c98088ca91ad8/crates/engine/src/shuangpin/profile.rs)
 也取自同一版本，由本项目按现有音节表生成双键码。模态编辑核心由本项目实现。
 
+## Android 输入法
+
+Android 接入参考了[水杉输入法 msime-android](https://github.com/metasequoiaime/msime-android/tree/2f7544cccee7d550fb95889067c0d714ae452083)
+（Copyright 2025–2026 msime-android contributors，LGPL-2.1-or-later）的
+输入会话生命周期、输入框类型、窗口边距和触摸取消处理。该项目的
+[上游声明](https://github.com/metasequoiaime/msime-android/blob/2f7544cccee7d550fb95889067c0d714ae452083/NOTICE.md)
+也列出了 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android)
+（Copyright 2021–2026 Fcitx5 for Android Contributors，LGPL-2.1-or-later）。
+本项目依据 Android 平台接口和仓库内的四向滑键设计独立实现服务、键盘与 JNI，
+未复制或打包上述两个 Android 项目的代码、资源、引擎或词库。
+
+Android 应用沿用本项目的 GPL-3.0-only 和上述万象数据许可。APK 内含 Android
+NDK r28c 静态链接的 LLVM 运行库，许可与署名摘自 NDK 的 `NOTICE.toolchain`
+（Apache-2.0 WITH LLVM-exception，见 `android/licenses/libc++.txt`）。
+应用的「开源许可与数据来源」可离线查看本文件与随包许可。
+源码仓库中的 Gradle Wrapper 由 Gradle 8.14.3 生成，见
+`android/gradle/wrapper/LICENSE` 和 `android/gradle/wrapper/NOTICE`。
+
 ## Other bundled libraries
 
 The dictionary loader also bundles fast_float, mio, yyjson and

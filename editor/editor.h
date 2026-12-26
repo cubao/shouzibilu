@@ -32,6 +32,8 @@ struct Options {
   std::string paging = kDefaultPagingKeys;
   std::map<std::string, std::string> mappings = {
       {",check", "✅"}, {",cross", "❌"}, {",star", "⭐"}, {",warn", "⚠️"}, {",ok", "🆗"}};
+  bool learn = true;
+  bool step_visible_syllables = false;
 };
 
 struct Composition {

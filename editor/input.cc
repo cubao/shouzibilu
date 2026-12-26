@@ -71,7 +71,7 @@ void Editor::Choose(size_t index, Engine& engine) {
     return;
   }
   Text value = Decode(item.text);
-  if (!c.dynamic() && mode_ == Mode::Insert) {
+  if (options_.learn && !c.dynamic() && mode_ == Mode::Insert) {
     engine.Commit(item);
     ++commits_;
     for (const auto& seg : item.segments) {
@@ -126,7 +126,9 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
       return;
     }
     if (!c.dynamic()) {
-      const auto& b = c.split.boundaries;
+      // A touch keyboard can restrict arrow stops to the displayed split
+      // (ni | hao), skipping hidden alternatives such as ni ha | o.
+      const auto& b = options_.step_visible_syllables ? c.split.path : c.split.boundaries;
       if (key == "ArrowLeft" || key == "ArrowRight" || key == "Home" || key == "End") {
         if (key == "Home" || key == "End") {
           c.caret = key == "Home" ? 0 : c.raw.size();
