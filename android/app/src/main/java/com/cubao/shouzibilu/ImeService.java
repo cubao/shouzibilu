@@ -2,6 +2,7 @@
 package com.cubao.shouzibilu;
 
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -28,7 +29,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class ImeService extends InputMethodService
-        implements FlickKeyboard.Listener, CandidateBar.Listener {
+        implements FlickKeyboard.Listener, CandidateBar.Listener,
+        SharedPreferences.OnSharedPreferenceChangeListener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private final ArrayDeque<String> pending = new ArrayDeque<>();
@@ -47,6 +49,15 @@ public final class ImeService extends InputMethodService
     @Override public void onCreate() {
         super.onCreate();
         configure();
+        Preferences.storage(this).registerOnSharedPreferenceChangeListener(this);
+    }
+
+    @Override public void onSharedPreferenceChanged(SharedPreferences storage, String name) {
+        // Hiding and reopening the keyboard on the same field does not
+        // necessarily start a new input connection. Refresh the live view too.
+        configure();
+        if (keyboard != null) keyboard.configure(prefs, password);
+        clear();
     }
 
     private void configure() {
@@ -85,6 +96,7 @@ public final class ImeService extends InputMethodService
     }
 
     @Override public void onDestroy() {
+        Preferences.storage(this).unregisterOnSharedPreferenceChangeListener(this);
         ++request;
         loader.shutdownNow();
         clear();
@@ -161,7 +173,7 @@ public final class ImeService extends InputMethodService
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
-        configure();
+        if (engine == null && loading == null) configure();
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
         int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
         password = (type == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)

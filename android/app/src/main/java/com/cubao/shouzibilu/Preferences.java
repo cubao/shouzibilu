@@ -21,8 +21,12 @@ final class Preferences {
     final int distance;
     final boolean haptic;
 
+    static SharedPreferences storage(Context context) {
+        return context.getSharedPreferences("keyboard", Context.MODE_PRIVATE);
+    }
+
     Preferences(Context context) {
-        prefs = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE);
+        prefs = storage(context);
         String selected = prefs.getString("scheme", "ziranma");
         schemes.put("full", "全拼");
         try {
