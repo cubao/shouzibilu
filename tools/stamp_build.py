@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 # index.html fetchWithProgress 会取分母的数据文件
-DATA_FILES = ("naive_pinyin.dict.txt", "naive_pinyin.bigram.bin")
+DATA_FILES = ("naive_pinyin.dict.txt", "wanxiang.gram.bin")
 
 
 def data_sizes(path):

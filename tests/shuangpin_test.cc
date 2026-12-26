@@ -121,6 +121,18 @@ TEST(shuangpin, builtin_profiles_and_legacy_table) {
   using test_json::Json;
   auto schemes = Json::Parse(np_shuangpin_schemes());
   ASSERT_EQ(schemes.size(), 9u);
+  for (size_t i = 0; i < schemes.size(); ++i) {
+    const auto& source = naive_pinyin::ShuangpinSchemes().at(i);
+    ASSERT_EQ(schemes[i]["name"], source.name);
+    for (const auto& [initial, key] : source.initials)
+      ASSERT_EQ(schemes[i]["initials"][std::string(1, key)], initial);
+    for (const auto& [final, key] : source.finals) {
+      bool found = false;
+      for (const auto& hint : schemes[i]["finals"][std::string(1, key)])
+        if (hint == final) found = true;
+      ASSERT(found);
+    }
+  }
   struct Example {
     const char *name, *hello, *jing, *zhong, *ang;
   };
@@ -156,6 +168,8 @@ TEST(shuangpin, builtin_profiles_and_legacy_table) {
   ASSERT(ShuangpinMap("smart-abc") == ShuangpinMap("ABC"));
   ASSERT(ShuangpinMap("小鹤") == ShuangpinMap("XiaoHe"));
   ASSERT_EQ(ShuangpinMap("microsoft").at("lv"), "lve");
+  ASSERT_EQ(ShuangpinMap("ziranma").at("np"), "nun");
+  ASSERT_EQ(ShuangpinMap("ziranma").at("ng"), "neng");
   ASSERT_EQ(ShuangpinMap("shoudao").at("dk"), "dia");
   std::ifstream input("wasm/ziranma.json");
   ASSERT(input.good());

@@ -5,7 +5,7 @@
 #   make vim     构建独立终端编辑器 build/native/szvim
 #   make native  构建编辑器 + 测试
 #   make wasm    构建 WebAssembly 产物（需要 emsdk，见 README）
-#   make dict    从水杉官方数据库重建词典
+#   make dict    重建万象 Lite 简体词典和搭配模型
 #   make smoke   node 冒烟测试 wasm 产物
 #   make clean
 
@@ -50,18 +50,17 @@ CLI       := $(NATIVE_DIR)/cli
 
 WASM_OUT := $(WASM_DIR)/naive_pinyin.js
 
-# 词典工具（msime 官方词表, 见 tools/build_dict_msime.py 头注）
+# 万象 Lite 简体词表和万象 LTS 搭配模型。
 DICT_OUT   := data/naive_pinyin.dict.txt
-MSIME_DICT_VER := dict-v2.1.21
-MSIME_DL   := https://github.com/metasequoiaime/msime-dictionary/releases/download/$(MSIME_DICT_VER)
+GRAMMAR    := data/wanxiang.gram.bin
 
-.PHONY: all native test wasm smoke dict lm clean distclean regression cli msime-dict-download lm-download npm npm-test npm-publish e2e demo ziranma web-assets
+.PHONY: all native test wasm smoke dict clean distclean regression cli npm npm-test npm-publish e2e demo ziranma web-assets
 
 all: native
 
 native: $(RUN_TESTS) vim
 
-# 单文件终端编辑器。内置词表、紧凑 bigram、双拼和键盘布局，不依赖运行目录。
+# 单文件终端编辑器。内置词表、万象搭配模型、双拼和键盘布局，不依赖运行目录。
 .PHONY: vim vim-test vim-dist npm-pack npm-dry-run
 VIM := $(NATIVE_DIR)/szvim
 TTY_SRCS := $(wildcard terminal/*.cc)
@@ -77,7 +76,7 @@ vim-dist: $(VIM)
 $(NATIVE_DIR)/tty_%.o: terminal/%.cc | $(NATIVE_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
 
-$(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) data/naive_pinyin.bigram.bin data/keyboard-layouts.json | $(NATIVE_DIR)
+$(NATIVE_DIR)/resources.o: terminal/resources.S $(DICT_OUT) $(GRAMMAR) data/keyboard-layouts.json | $(NATIVE_DIR)
 	$(CXX) -I. -c $< -o $@
 
 $(VIM): $(TTY_OBJS) $(NATIVE_DIR)/resources.o $(filter-out %/editor_bridge.o,$(EDITOR_OBJS)) $(LIB_OBJS) $(YYJSON_NATIVE_OBJ)
@@ -108,12 +107,13 @@ $(NATIVE_DIR)/test_%.o: tests/%.cc | $(NATIVE_DIR)
 $(RUN_TESTS): $(LIB_OBJS) $(EDITOR_OBJS) $(TEST_OBJS) $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
-test: $(RUN_TESTS)
+test: $(RUN_TESTS) $(NATIVE_DIR)/pack_grammar
 	./$(RUN_TESTS)
+	WANXIANG_PACKER="$(NATIVE_DIR)/pack_grammar" python3 -m unittest discover -s tests -p wanxiang_dict_test.py
 
 # 排序质量回归（依赖词典与 cli）
-regression: $(CLI) $(DICT_OUT)
-	python3 tools/regression.py --cli $(CLI) --dict $(DICT_OUT) --lm data/naive_pinyin.bigram.bin -v
+regression: $(CLI) $(DICT_OUT) $(GRAMMAR)
+	python3 tools/regression.py --cli $(CLI) --dict $(DICT_OUT) --lm $(GRAMMAR) -v
 
 cli: $(CLI)
 
@@ -124,7 +124,7 @@ $(CLI): $(LIB_OBJS) tools/cli.cc $(YYJSON_NATIVE_OBJ)
 # 需要 em++ 在 PATH 中：source ../emsdk/emsdk_env.sh
 WASM_ESM := $(WASM_DIR)/naive_pinyin.mjs
 WASM_OBJS := $(patsubst %.cc,$(BUILD)/em/%.o,$(LIB_SRCS) $(EDITOR_SRCS)) $(BUILD)/em/third_party/yyjson/yyjson.o
-WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_shuangpin_schemes","_np_load_dict","_np_load_lm","_np_load_trigram","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
+WASM_FLAGS := -s EXPORTED_FUNCTIONS='["_np_create","_np_shuangpin_schemes","_np_load_dict","_np_load_lm","_np_query","_np_segment","_np_commit","_np_learn_word","_np_dump_user","_np_destroy","_np_editor_create","_np_editor_step","_np_editor_destroy","_malloc","_free"]' \
 	  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","lengthBytesUTF8","stringToUTF8","HEAPU8"]' \
 	  -s MODULARIZE=1 \
 	  -s EXPORT_NAME=createNaivePinyin \
@@ -176,10 +176,9 @@ NPM_REGISTRY := https://registry.npmjs.org
 NPM_TARBALL = ./dist/cubao-naive-pinyin-$(shell node -p 'require("./npm/package.json").version').tgz
 NPM_PUBLISH = npm publish "$(NPM_TARBALL)" --ignore-scripts --access public --registry=$(NPM_REGISTRY)
 
-npm: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
+npm: web-assets $(DICT_OUT) $(WASM_DIR)/ziranma.json $(GRAMMAR)
 	cp $(WASM_OUT) $(WASM_ESM) $(WASM_DIR)/naive_pinyin.wasm $(NPM_DIR)/
-	cp $(DICT_OUT) $(NPM_DIR)/naive_pinyin.dict.txt
-	cp data/naive_pinyin.bigram.bin $(NPM_DIR)/
+	cp $(DICT_OUT) $(GRAMMAR) $(NPM_DIR)/
 	cp $(WASM_DIR)/ziranma.json $(NPM_DIR)/
 	cp ime-editor.js virtual-keyboard.js LICENSE NOTICE.md $(NPM_DIR)/
 	@echo "npm 包已组装: $(NPM_DIR)/ (发布: make npm-publish)"
@@ -271,12 +270,13 @@ $(MACOS_BUILD)/layouts.o: macos/Layouts.S data/keyboard-layouts.json
 
 -include $(MACOS_OBJS:.o=.d)
 
-$(MACOS_BIN): Makefile $(MACOS_OBJS) $(MACOS_CORE) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json data/naive_pinyin.bigram.bin
+$(MACOS_BIN): Makefile $(MACOS_OBJS) $(MACOS_CORE) macos/Info.plist macos/mappings.json macos/icon.icns macos/menuicon.pdf LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json $(GRAMMAR)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	$(CXX) $(CXXFLAGS) -fobjc-arc $(MACOS_OBJS) $(MACOS_CORE) -o $@ $(MACOS_LIBS)
 	cp macos/Info.plist $(APP)/Contents/Info.plist
+	$(RM) $(APP)/Contents/Resources/*.bin
 	cp LICENSE NOTICE.md $(DICT_OUT) $(WASM_DIR)/ziranma.json macos/mappings.json \
-	   macos/icon.icns macos/menuicon.pdf data/naive_pinyin.bigram.bin \
+	   macos/icon.icns macos/menuicon.pdf $(GRAMMAR) \
 	   $(APP)/Contents/Resources/
 
 $(APP): $(MACOS_BIN)
@@ -340,32 +340,12 @@ pip-test:
 	  python3 tests/terminal_test.py "$$tmp/env/bin/szvim"; \
 	  cp "$$tmp"/*.whl "$$tmp"/*.tar.gz dist/
 
-# ---- 词典 ----
-# 常规构建只依赖已入库的派生文件，干净 checkout 无需下载 SQLite。
-dict:
-	shasum -a 256 -c tools/msime-dict.sha256
-	python3 tools/build_dict_msime.py --db data/msime-pinyin.db --out $(DICT_OUT)
+# 常规编译直接使用入库数据。只在主动重建时读取上游表和 .gram。
+$(NATIVE_DIR)/pack_grammar: tools/pack_grammar.cc $(NP_DIR)/src/grammar.h | $(NATIVE_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $< -o $@
 
-msime-dict-download:
-	curl -fsSL --retry 3 -o data/msime-pinyin.db $(MSIME_DL)/msime-pinyin.db
-	shasum -a 256 -c tools/msime-dict.sha256
-
-
-# ---- bigram 语言模型（词格整句解码, 见 README「候选引擎 v2」）----
-# data/naive_pinyin.bigram.bin 是已入库的紧凑档（msime 全量表的 |值|>=1.0
-# 子集, ~6.4MB, wasm/npm/macOS 共用）。要全量档/重生成时:
-#   make lm-download   # 下载 msime 官方 bigram/trigram 全量表到 data/
-#   make lm            # 由全量表重新生成紧凑档
-lm-download:
-	curl -fsSL --retry 3 -o data/msime-bigram.bin $(MSIME_DL)/msime-bigram.bin
-	curl -fsSL --retry 3 -o data/msime-trigram.bin $(MSIME_DL)/msime-trigram.bin
-	shasum -a 256 -c tools/msime-ngram.sha256
-
-lm:
-	shasum -a 256 -c tools/msime-ngram.sha256
-	python3 tools/subset_ngram.py \
-	  --input data/msime-bigram.bin \
-	  --output data/naive_pinyin.bigram.bin --min-abs 1.0
+dict: $(NATIVE_DIR)/pack_grammar
+	python3 tools/build_dict_wanxiang.py $<
 
 # 修改 ime-editor.js 的布局后，更新独立二进制内置的同一份键位表。
 .PHONY: layouts
@@ -373,7 +353,7 @@ layouts: | $(NATIVE_DIR)
 	node -e 'console.log(JSON.stringify(require("./ime-editor.js").LAYOUTS))' > $(NATIVE_DIR)/keyboard-layouts.json
 	cp $(NATIVE_DIR)/keyboard-layouts.json data/keyboard-layouts.json
 
-# 自然码兼容表从 C++ 导出，供已有 npm 用户和 macOS 系统输入法使用。
+# 从 C++ 导出自然码表，供 npm 和 macOS 系统输入法使用。
 $(NATIVE_DIR)/gen_ziranma: tools/gen_ziranma.cc $(NATIVE_DIR)/shuangpin.o $(NATIVE_DIR)/syllable.o $(YYJSON_NATIVE_OBJ)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
 

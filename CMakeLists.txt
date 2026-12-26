@@ -19,10 +19,10 @@ target_include_directories(szvim_core PUBLIC naive_pinyin/include naive_pinyin/s
 # GNU as and Clang do not share the same include search path for .incbin.
 set_property(SOURCE terminal/resources.S PROPERTY COMPILE_DEFINITIONS
   "SZ_DICT=\"${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt\""
-  "SZ_BIGRAM=\"${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin\""
+  "SZ_GRAMMAR=\"${CMAKE_CURRENT_SOURCE_DIR}/data/wanxiang.gram.bin\""
   "SZ_LAYOUTS=\"${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json\"")
 set_property(SOURCE terminal/resources.S PROPERTY OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.bigram.bin;${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json")
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/naive_pinyin.dict.txt;${CMAKE_CURRENT_SOURCE_DIR}/data/wanxiang.gram.bin;${CMAKE_CURRENT_SOURCE_DIR}/data/keyboard-layouts.json")
 
 add_executable(szvim terminal/main.cc terminal/native.cc terminal/resources.S
   terminal/directory.cc terminal/document.cc terminal/keyboard.cc

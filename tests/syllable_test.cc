@@ -1,5 +1,7 @@
 #include "../naive_pinyin/src/syllable.h"
 
+#include <fstream>
+
 #include "test_framework.h"
 
 using naive_pinyin::IsSyllable;
@@ -67,6 +69,38 @@ TEST(syllable, segment_basic_dag) {
   // 位置 4: "o"
   ASSERT_EQ(SyllablesAt(seg, 4).size(), 1u);
   ASSERT(Has(SyllablesAt(seg, 4), "o"));
+}
+
+TEST(syllable, wanxiang_lite_normalizes_umlaut_input) {
+  for (const auto& raw : {"lue", "nue", "jv", "qv", "xv", "yv"}) {
+    auto seg = SegmentFullPinyin(raw);
+    std::string key = raw;
+    key[1] = key[1] == 'u' ? 'v' : 'u';
+    ASSERT(Has(SyllablesAt(seg, 0), key));
+    ASSERT_EQ(seg.edges_from.front().back().end, seg.length);
+  }
+}
+
+TEST(syllable, every_bundled_dictionary_key_is_typable) {
+  std::ifstream input("data/naive_pinyin.dict.txt");
+  ASSERT(input.good());
+  std::string line;
+  std::unordered_set<std::string> used;
+  while (std::getline(input, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto tab = line.find('\t');
+    ASSERT(tab != std::string::npos);
+    for (size_t from = 0; from < tab;) {
+      auto to = line.find_first_of(" \t", from);
+      used.insert(line.substr(from, to - from));
+      from = to + 1;
+    }
+  }
+  ASSERT(used.count("hm") && used.count("ng") && used.count("nun"));
+  for (const auto& key : used) {
+    if (!Has(SyllablesAt(SegmentFullPinyin(key), 0), key))
+      throw std::runtime_error("unreachable spelling: " + key);
+  }
 }
 
 TEST(syllable, segment_ambiguous_xian) {

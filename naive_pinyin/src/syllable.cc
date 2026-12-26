@@ -1,5 +1,7 @@
 #include "syllable.h"
 
+#include <string_view>
+
 namespace naive_pinyin {
 
 // Full and double pinyin use this same syllable inventory.
@@ -63,7 +65,7 @@ static const char* kSyllables[] = {
     "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu",
     "zuan", "zui", "zun",  "zuo",
     // 口语音节
-    "biang", "cei", "fiao", "lo",
+    "biang", "cei", "fiao", "lo", "hm", "ng", "nun",
 };
 
 const std::unordered_set<std::string>& SyllableSet() {
@@ -112,6 +114,12 @@ Segmentation SegmentFullPinyin(const std::string& input) {
       for (int s = seg_start; s < i; ++s) {
         for (int len = 1; len <= kMaxSyllableLen && s + len <= i; ++len) {
           std::string sub = input.substr(s, len);
+          // 万象 Lite 全拼对 ü 的写法。统一到词典键，学习也按同一读音累计。
+          if (sub == "lue" || sub == "nue") sub[1] = 'v';
+          constexpr std::string_view kUmlautInitials = "jqxy";
+          if (len == 2 && sub[1] == 'v' &&
+              kUmlautInitials.find(sub[0]) != std::string_view::npos)
+            sub[1] = 'u';
           if (IsSyllable(sub)) {
             seg.edges_from[s].push_back({s, s + len, std::move(sub)});
           }

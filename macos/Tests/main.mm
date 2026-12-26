@@ -154,6 +154,11 @@ TEST(macos, fuzzy_rules_from_config_reach_input_engine) {
 TEST(macos, native_engine_query_keeps_unicode_and_boundaries) {
   auto app = [[SZBTestApp alloc] init];
   app.currentEngine = [[SZBLEngine alloc] initWithSupportDir:gSupportDir bundle:gBundle];
+  NSDictionary* wanxiang = [app.engine candidatesForInput:@"wanxiangpinyin"].firstObject;
+  ASSERT([wanxiang[@"text"] isEqualToString:@"万象拼音"]);
+  ASSERT_EQ([wanxiang[@"consumed"] intValue], 14);
+  NSDictionary* sentence = [app.engine candidatesForInput:@"wokuaibuzouguolai"].firstObject;
+  ASSERT([sentence[@"text"] isEqualToString:@"我快步走过来"]);
   NSArray<NSDictionary*>* candidates = [app.engine candidatesForInput:@"de"];
   BOOL foundExtensionCharacter = NO;
   for (NSDictionary* candidate in candidates) {

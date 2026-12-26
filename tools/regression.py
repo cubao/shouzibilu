@@ -2,13 +2,13 @@
 """regression.py - 排序质量回归测试集
 
 通过 native CLI 批量查询并断言候选排序，用于：
-  - 水杉词典更新前后的质量对比
+  - 万象词表和搭配模型更新前后的质量对比
   - 打分参数(segment_penalty 等)调整时的回归
 
 用法:
   python3 tools/regression.py [--cli build/native/cli]
                               [--dict data/naive_pinyin.dict.txt]
-                              [--config '{}'] [--lm data/naive_pinyin.bigram.bin] [-v]
+                              [--config '{}'] [--lm data/wanxiang.gram.bin] [-v]
 """
 
 import argparse
@@ -22,7 +22,6 @@ import sys
 #   ("has", "X")        候选中包含 X
 CASES = [
     # (输入, [断言...], 备注)
-    ("nihaoshijie", [("first", "你好世界")], "整句基本"),
     ("zhonghuarenmingongheguo", [("first", "中华人民共和国")], "长词"),
     ("shijie", [("first", "世界"), ("above", ("世界", "使节"))], "高频二字"),
     ("jinan", [("above", ("济南", "极难"))], "地名与同音词"),
@@ -44,29 +43,62 @@ CASES = [
     ("xianzai", [("first", "现在")], "高频词"),
 ]
 
-# 语言模型（--lm）开启下的整句质量断言：词格 bigram/trigram 解码。
+# 七张简体表、多音与错音读法、全拼 ü 写法，在有无搭配模型时都检查。
+WANXIANG_CASES = [
+    ("wanxiangpinyin", [("first", "万象拼音"), ("entry", ("万象拼音", "wan xiang pin yin"))], "基础词条"),
+    ("duojiabing", [("first", "多加冰")], "口语短语"),
+    ("jiangejidan", [("first", "煎个鸡蛋")], "动宾短语"),
+    ("luosuo", [("above", ("啰唆", "啰嗦"))], "同音异形"),
+    ("suantai", [("above", ("蒜薹", "蒜苔"))], "近权重顺序"),
+    ("huoerguosishi", [("first", "霍尔果斯市")], "地名"),
+    ("sushi", [("entry", ("苏轼", "su shi"))], "名人"),
+    ("zhangxueyou", [("first", "张学友")], "艺人"),
+    ("haigeitamen", [("first", "还给他们")], "多音"),
+    ("huangeitamen", [("first", "还给他们")], "多音"),
+    ("shijiershang", [("first", "拾级而上")], "常见错读"),
+    ("shejiershang", [("first", "拾级而上")], "本音"),
+    ("hm", [("first", "噷")], "零权重单字"),
+    ("nun", [("first", "黁")], "补全音节"),
+    ("nghaode", [("entry", ("嗯好的", "ng hao de"))], "独立鼻音"),
+    ("en", [("first", "嗯")], "鼻音"),
+    ("eng", [("first", "嗯")], "鼻音"),
+    ("nver", [("first", "女儿")], "ü"),
+    ("lvcha", [("first", "绿茶")], "ü"),
+    ("nvedai", [("first", "虐待")], "üè"),
+    ("nuedai", [("entry", ("虐待", "nve dai"))], "同一学习键"),
+    ("lvewei", [("first", "略微")], "üè"),
+    ("luewei", [("entry", ("略微", "lve wei"))], "同一学习键"),
+    ("jvzi", [("entry", ("句子", "ju zi"))], "j + ü"),
+    ("xi'an", [("first", "西安")], "显式切分"),
+    ("nihaoshijie", [("first", "你好世界")], "整句基本"),
+]
+
+# 万象搭配模型开启下的整句排序。
+
 LM_CASES = [
     # (输入, [断言...], 备注)
-    ("nihaoshijie", [("first", "你好世界")], "整句基本"),
     ("jintiandetianqihenhao", [("first", "今天的天气很好")], "天气句"),
     ("womenxuyaojiejuewenti", [("first", "我们需要解决问题")], "需要解决"),
     ("tianxiawuxing", [("has", "天下五行"), ("has", "天下无形"),
-                       ("above", ("天下五行", "提案下午行"))],
+                       ("above", ("天下五行", "提案下五星"))],
      "歧义切分 ti+an"),
     ("jiejuefangan", [("first", "解决方案"),
                       ("above", ("解决方案", "解决反感"))], "精确行全键优先"),
     ("womenyaoyanjiuzhegefangan",
-     [("has", "我们要研究这个方案")], "备选切分递补方案"),
+     [("first", "我们要研究这个方案")], "同音节数切分按分排序"),
     ("zheshiyigehenhaodejiejuefangan",
-     [("has", "这是一个很好的解决方案")], "长句备选递补"),
+     [("first", "这是一个很好的解决方案")], "长句切分"),
+    ("wokuaibuzouguolai", [("first", "我快步走过来")], "搭配选择快步"),
+    ("suizheshijiandeliushi", [("first", "随着时间的流逝")], "搭配选择流逝"),
+    ("kenengjiudeiyizhiqiangxingxiangchu", [("first", "可能就得一直强行相处")],
+     "多处 ng 歧义不截断可用切分"),
     ("jintiankaihui", [("first", "今天开会")], "开会句"),
-    # dict-v2.1.21 的 da 为 打:815,大:814，两种尾字都要保留。
-    ("tamenlaileda", [("first", "他们来了打"), ("has", "他们来了大")], "尾字单字"),
+    ("tamenlaileda", [("above", ("他们来了大", "他们来了打"))], "尾字单字"),
     ("zhaiquanma", [("first", "债券吗")], "句末语气词"),
     ("biaozhuya", [("first", "标注呀")], "句末语气词"),
-    ("wuliji", [("first", "物理机"), ("above", ("物理机", "乌力吉"))], "水杉 mo-0008"),
-    ("chejian", [("above", ("车检", "车件"))], "水杉 mo-0001"),
-    ("huozai", [("above", ("火灾", "或在"))], "水杉 mo-0004"),
+    ("wuliji", [("first", "物理机"), ("above", ("物理机", "乌力吉"))], "术语与人名"),
+    ("chejian", [("first", "车间"), ("above", ("车检", "车见"))], "整词与拼句"),
+    ("huozai", [("first", "火灾"), ("above", ("火灾", "活在"))], "同音二字词"),
     ("zhongguorenminjiefangjun", [("first", "中国人民解放军")], "专名整词"),
 ]
 
@@ -83,7 +115,7 @@ def run_cases(cli, dict_path, config, cases, verbose, lm_flags=None):
     passed = failed = 0
     for inp, assertions, note in cases:
         cands = results[inp]["candidates"]
-        texts = [c["text"] for c in cands]
+        texts = [c["text"] if c["consumed"] == len(inp) else "" for c in cands]
         for kind, arg in assertions:
             if kind == "first":
                 ok = texts and texts[0] == arg
@@ -92,6 +124,11 @@ def run_cases(cli, dict_path, config, cases, verbose, lm_flags=None):
                 a, b = arg
                 ok = a in texts and b in texts and texts.index(a) < texts.index(b)
                 desc = f"{a} above {b}"
+            elif kind == "entry":
+                word, key = arg
+                ok = any(c["consumed"] == len(inp) and c["text"] == word and
+                         c["segments"] == [{"key": key, "word": word}] for c in cands)
+                desc = f"entry {word} ({key})"
             elif kind == "has":
                 ok = arg in texts
                 desc = f"has {arg}"
@@ -114,22 +151,19 @@ def main():
     ap.add_argument("--dict", default="data/naive_pinyin.dict.txt")
     ap.add_argument("--config", default="{}")
     ap.add_argument("--lm", default=None,
-                    help="bigram 表路径；提供时额外运行 LM_CASES 断言")
-    ap.add_argument("--trigram", default=None, help="trigram 表路径（可选）")
+                    help="万象搭配模型路径")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
     lm_flags = []
     if args.lm:
         lm_flags += ["--lm", args.lm]
-    if args.trigram:
-        lm_flags += ["--trigram", args.trigram]
 
     passed, failed = run_cases(args.cli, args.dict, args.config,
-                               CASES, args.verbose)
+                               CASES + WANXIANG_CASES, args.verbose)
     if args.lm:
         lm_passed, lm_failed = run_cases(args.cli, args.dict, args.config,
-                                         LM_CASES, args.verbose, lm_flags)
+                                         LM_CASES + WANXIANG_CASES, args.verbose, lm_flags)
         passed += lm_passed
         failed += lm_failed
     print("----")

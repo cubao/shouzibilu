@@ -80,7 +80,7 @@ view.setOption({layout: {...layout, KeyQ: ["i", "I"], KeyI: ["q", "Q"]}});
 - 传 `config: {user_freq: learned}` 恢复学习记录。`config` 也支持 `fuzzy`、`user_words`、
   `max_candidates` 和 `shuangpin.map`。应用自行决定记录的存储位置。
   `fuzzy` 是逐项生效的规则数组，例如 `fuzzy: [["in", "ing"], ["an", "ang"]]`。
-- `lm: false` 跳过 bigram。模型缺失或无效时回到 unigram 解码。
+- `lm: false` 跳过万象搭配模型。模型缺失或无效时回到 unigram 解码。
   `vim: false` 保留输入法并关闭模态编辑，`status: false` 隐藏状态行。
 - `mappings` 是动态词表，例如 `{",check": "✅"}`。在文首或空白后输入 `,check` 并按空格即可。
   `eval:` 开头的值会执行 JavaScript，请只接受可信配置。
@@ -96,8 +96,8 @@ view.setOption({layout: {...layout, KeyQ: ["i", "I"], KeyI: ["q", "Q"]}});
 | 文件 | 用途 |
 |---|---|
 | `naive_pinyin.wasm` | 编辑器和输入引擎 |
-| `naive_pinyin.dict.txt` | 水杉拼音词典，约 25 MiB |
-| `naive_pinyin.bigram.bin` | 紧凑语言模型，约 6.4 MiB，`lm: false` 时无需加载 |
+| `naive_pinyin.dict.txt` | 万象 Lite 简体拼音词典，约 47.0 MiB |
+| `wanxiang.gram.bin` | 万象搭配模型，约 12.0 MiB，`lm: false` 时无需加载 |
 | `ziranma.json` | 仅 `ziranma: true` 时加载 |
 
 ```js
@@ -105,6 +105,9 @@ const vim = await attachVim("#note", { assetsBase: "/static/ime/" });
 ```
 
 ## Node
+
+`createEngine()` 默认载入包内的万象 Lite 词典和搭配模型。拼音无需声调或辅助码。
+传入自定义词典时只加载指定词典。
 
 ```js
 const { createEngine, imeEditor } = require("@cubao/naive-pinyin");
@@ -115,10 +118,10 @@ async function example() {
     fuzzy: [["z", "zh"], ["in", "ing"]],
     max_candidates: 10,
   });
-  engine.loadBundledLm();
+  console.log(engine.query("wjxdpnyn").candidates[0].text); // 万象拼音
   console.log(engine.query("nihkuijx").candidates[0].text); // 你好世界
   console.log(engine.segment("wodedkdp").boundaries);      // [0,2,4,6,8]
-  engine.commit(engine.query("jnnj").candidates[0].segments);
+  engine.commit(engine.query("jinj").candidates[0].segments);
   engine.learnWord("tang zhi xiong", "唐志雄");
 
   const session = imeEditor.createSession(() => engine);
@@ -160,7 +163,7 @@ keyboard.setEnabled(true);
 
 [手自笔录源码和按键表](https://github.com/cubao/shouzibilu)。
 代码按 GPL-3.0-only 分发，见包内 LICENSE 和 NOTICE.md。
-词库与词格解码来自[水杉输入法](https://github.com/metasequoiaime/msime)和
-[msime-dictionary dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。
-内置语言模型由水杉从中文维基百科贡献者的正文统计而来，保留绝对增量至少 1.0 的条目，
-按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。
+词典与搭配模型来自 amzxyz 和 [rime-wanxiang-data 贡献者](https://github.com/amzxyz/rime-wanxiang-data)，
+按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供。
+本项目按万象 Lite 的简体表去调、去重、转换词频，并对万象 LTS 模型筛选和量化。
+再分发时请保留包内 NOTICE.md 中的来源、署名与修改说明。

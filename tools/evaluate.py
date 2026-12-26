@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Score local full-pinyin CLI results on the upstream msime TSV fixtures.
+"""Compare full-pinyin suggestions against TSV files with input and gold columns.
 
-No upstream binaries or test data are shipped. Example:
   make cli
-  python3 tools/eval_msime.py ../msime/resources/eval
+  python3 tools/evaluate.py path/to/words.tsv path/to/sentences.tsv
 """
 
 import argparse
@@ -13,23 +12,27 @@ from pathlib import Path
 import subprocess
 
 
-def evaluate(executable, data, directory):
-    fixtures = ("quanpin-words-v2", "sentences-particles-v1", "sentences-neutral-v1")
-    cases = {}
-    for name in fixtures:
-        with (directory / (name + ".tsv")).open(encoding="utf-8") as f:
+def evaluate(executable, data, fixtures):
+    cases = []
+    for path in fixtures:
+        with path.open(encoding="utf-8") as f:
             rows = csv.DictReader(
                 (s for s in f if not s.startswith("#")), delimiter="\t"
             )
-            cases[name] = [(r["input"], r["gold"]) for r in rows]
+            if not {"input", "gold"}.issubset(rows.fieldnames or ()):
+                raise ValueError(f"{path}: expected TSV columns input and gold")
+            pairs = [(r["input"], r["gold"]) for r in rows]
+            if not pairs or not all(code and gold for code, gold in pairs):
+                raise ValueError(f"{path}: expected nonempty inputs and gold text")
+            cases.append((path.stem, pairs))
 
     # Batch on stdin to build the trie just once, without hitting argv size limits.
-    inputs = [code for pairs in cases.values() for code, _ in pairs]
+    inputs = [code for _, pairs in cases for code, _ in pairs]
     proc = subprocess.run(
         [
             executable,
             "--lm",
-            data / "naive_pinyin.bigram.bin",
+            data / "wanxiang.gram.bin",
             data / "naive_pinyin.dict.txt",
             "{}",
         ],
@@ -39,7 +42,7 @@ def evaluate(executable, data, directory):
         check=True,
     )
     results = iter(proc.stdout.splitlines())
-    for name, pairs in cases.items():
+    for name, pairs in cases:
         first = top_five = 0
         for code, gold in pairs:
             result = json.loads(next(results).removeprefix("> "))
@@ -59,7 +62,7 @@ def evaluate(executable, data, directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixtures", type=Path)
+    parser.add_argument("fixtures", type=Path, nargs="+")
     parser.add_argument("--cli", type=Path, default=Path("build/native/cli"))
     parser.add_argument("--data", type=Path, default=Path("data"))
     args = parser.parse_args()

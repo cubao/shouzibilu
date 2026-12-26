@@ -48,6 +48,7 @@
   #mode.en { background: #888; }
   #status { color: #999; font-size: 13px; margin-top: 16px; white-space: pre-wrap; }
   /* 虚拟键盘展开时：只留编辑区（body 底部 padding 由 JS 设为键盘高，编辑器贴住键盘） */
+  #status a { color: inherit; }
   body.vkb-open h1, body.vkb-open .bar, body.vkb-open details, body.vkb-open #status {
     display: none;
   }
@@ -211,7 +212,7 @@ const buildInfoEl = document.getElementById("buildInfo");
 
 // 版本戳：make wasm 时由 tools/stamp_build.py 写入（日期 + commit 短哈希），
 // 页面上明示构建版本，避免 CDN/浏览器缓存导致新旧混用却看不出来。
-const BUILD_INFO = "2026-12-23 b1332c6";
+const BUILD_INFO = "2026-12-23 f45769d";
 buildInfoEl.textContent = BUILD_INFO || "开发版";
 
 // 加载期间锁住输入与配置，避免半初始化状态下打字/改配置。
@@ -234,7 +235,7 @@ function hideBoot() {
 
 // 数据文件原始字节数（构建时由 tools/stamp_build.py 刷新）：gzip 传输下
 // Content-Length 是压缩字节数，而 resp.body 读到的是解压后字节，两者不可比。
-const DATA_SIZES = { "data/naive_pinyin.bigram.bin": 6694312, "data/naive_pinyin.dict.txt": 26264708 };
+const DATA_SIZES = { "data/naive_pinyin.dict.txt": 49256936, "data/wanxiang.gram.bin": 12626494 };
 // Cache API 让词典和语言模型在同一浏览器的后续打开中直接复用。
 // BUILD_INFO 变化时自动换缓存名，避免发布新数据后沿用旧文件。
 const DATA_CACHE_NAME = "shouzibilu-data-v1-" +
@@ -255,7 +256,8 @@ async function fetchWithProgress(url, label) {
   let resp = cache && await cache.match(url);
   let cacheCopy = null;
   if (!resp) {
-    resp = await fetch(url);
+    // 新版本首次取数时也向服务器验证 HTTP 缓存，避免复用上个版本的同名词典。
+    resp = await fetch(url, { cache: "no-cache" });
     if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
     try { cacheCopy = cache && resp.clone(); } catch {}
   }
@@ -276,7 +278,7 @@ async function fetchWithProgress(url, label) {
     if (done) break;
     chunks.push(value);
     got += value.length;
-    setBoot(`${label} ${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`, got / total);
+    setBoot(`${label} ${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MiB`, got / total);
   }
   const out = new Uint8Array(got);
   let off = 0;
@@ -354,7 +356,7 @@ let engineCtx = null;
 let ime = null;
 let vkb = null;
 let loadMs = "?";
-let bigramData = null;  // bigram 语言模型（词格整句解码），异步加载可选
+let grammarData = null;  // 万象搭配模型（词格整句解码），异步加载可选
 
 function activeLayout() {
   return layoutSel.value === "custom" ? customLayout : layoutSel.value;
@@ -438,7 +440,7 @@ async function boot() {
   setupMonoFont();
   setBoot("初始化 wasm 引擎…", 0.03);
   Module = await createNaivePinyin();
-  setBoot("下载词典…", 0.08);
+  setBoot("下载万象词典…", 0.08);
   dictData = await fetchWithProgress("data/naive_pinyin.dict.txt", "下载词典");
   // 同一份 C++ 方案表同时驱动解码、选项和虚拟键盘上的提示。
   const profiles = JSON.parse(Module.ccall("np_shuangpin_schemes", "string", [], []));
@@ -447,13 +449,13 @@ async function boot() {
     new Option("全拼", "full"));
   // 网页首次打开采用全拼、QWERTY 和普通编辑模式。已有设置在下面恢复。
   schemeSel.value = "full";
-  // bigram 语言模型异步加载：就绪后注入当前引擎；失败（如 404）静默
-  // 退回 unigram 解码，页面行为与从前一致。
-  fetchWithProgress("data/naive_pinyin.bigram.bin", "下载语言模型")
+  // 万象搭配模型异步加载：就绪后注入当前引擎；失败（如 404）静默
+  // 退回 unigram 解码。
+  fetchWithProgress("data/wanxiang.gram.bin", "下载语言模型")
     .then(buf => {
-      bigramData = buf;
+      grammarData = buf;
       if (engineCtx) {
-        loadBigram();
+        loadGrammar();
         updateStatus();
       }
     })
@@ -541,13 +543,13 @@ function rebuildEngine(discardLearning = false) {
   if (engineCtx) Module._np_destroy(engineCtx);
   engineCtx = ctx;
   loadMs = (performance.now() - t0).toFixed(0);
-  if (bigramData) loadBigram();
+  if (grammarData) loadGrammar();
   ime?.setOption({cancel: true});
   updateStatus();
 }
 
-function loadBigram() {
-  if (!ImeEditor.loadBytes(Module, engineCtx, Module._np_load_lm, bigramData)) bigramData = null;
+function loadGrammar() {
+  if (!ImeEditor.loadBytes(Module, engineCtx, Module._np_load_lm, grammarData)) grammarData = null;
 }
 
 // 引擎适配器：ime-editor 通过它访问 wasm（闭包内取最新 ctx，重建无感）
@@ -574,12 +576,16 @@ function flushLearning() {
 
 function updateStatus() {
   const learned = learningData().length;
-  const lm = bigramData
-    ? ` · 语言模型 ${(bigramData.byteLength/1048576).toFixed(1)} MB` : "";
+  const lm = grammarData
+    ? ` · 语言模型 ${(grammarData.byteLength/1048576).toFixed(1)} MiB` : "";
   status.textContent =
-    `词典 ${(dictData.byteLength/1048576).toFixed(1)} MB · 解析 ${loadMs} ms${lm} · 学习数据 ${learned} 条\n` +
+    `万象 Lite 词典 ${(dictData.byteLength/1048576).toFixed(1)} MiB · 解析 ${loadMs} ms${lm} · 学习数据 ${learned} 条\n` +
     "i 插入 · Esc 普通 · v 字符 · V 整行 · Ctrl+V 块选 · * 搜选区 · 单按 Ctrl / Shift 切中英\n" +
     "注意：请把 OS 输入法切到英文状态使用（网页无法压制激活的系统输入法）。";
+  const notice = document.createElement("a");
+  notice.href = "NOTICE.md";
+  notice.textContent = "万象数据与许可";
+  status.append(" · ", notice);
 }
 
 function onMode(mode, english) {

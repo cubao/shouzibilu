@@ -36,6 +36,10 @@ type_keys(e, "0vll")
 assert e.selection == (0, 3)
 e.key("*")
 assert e.highlight == "😀你好" and e.cursor == 3
+wx = e.query("wanxiangpinyin")["candidates"][0]
+assert wx["text"] == "万象拼音" and wx["consumed"] == 14
+assert wx["segments"] == [{"key": "wan xiang pin yin", "word": "万象拼音"}]
+assert e.query("wokuaibuzouguolai")["candidates"][0]["text"] == "我快步走过来"
 assert e.query("zhaiquanma")["candidates"][0]["text"] == "债券吗"
 assert any(word["word"] == "你好" for word in e.dump_user())
 # The same tied paths as the WASM session's thpjkhue (double pinyin).
@@ -71,6 +75,8 @@ assert e.text.startswith("\tmake")
 del e
 
 e = Editor(ziranma=True, lm=False)
+assert e.query("wjxdpnyn")["candidates"][0]["text"] == "万象拼音"
+assert e.query("wokybuzbgoll")["candidates"][0]["text"] != "我快步走过来"
 assert e.segment("nihk")["boundaries"] == [0, 2, 4]
 type_keys(e, "inihkuijx ")
 assert e.text == "你好世界"

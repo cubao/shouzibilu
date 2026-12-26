@@ -1,5 +1,5 @@
 // naive_pinyin wasm node 冒烟测试
-// 用法: node wasm/smoke_test.js  (先 make wasm dict ziranma)
+// 用法: node wasm/smoke_test.js  (先 make wasm)
 "use strict";
 
 const fs = require("fs");
@@ -41,9 +41,9 @@ async function main() {
   Module._free(bufPtr);
   check("np_load_dict ok", ok === 1);
 
-  function query(input) {
+  function query(input, context = ctx) {
     const s = Module.ccall("np_query", "string", ["number", "string"],
-                           [ctx, input]);
+                           [context, input]);
     return JSON.parse(s);
   }
 
@@ -51,14 +51,15 @@ async function main() {
   const ctxFull = Module.ccall("np_create", "number", ["string"], ["{}"]);
   const bufPtr2 = Module._malloc(dictData.length);
   Module.HEAPU8.set(dictData, bufPtr2);
-  Module.ccall("np_load_dict", "number", ["number", "number", "number"],
-               [ctxFull, bufPtr2, dictData.length]);
+  check("加载全拼词典", Module._np_load_dict(ctxFull, bufPtr2, dictData.length) === 1);
   Module._free(bufPtr2);
-  const full = JSON.parse(Module.ccall("np_query", "string",
-                                       ["number", "string"],
-                                       [ctxFull, "nihaoshijie"]));
-  check("全拼 nihaoshijie -> 你好世界",
-        full.candidates[0] && full.candidates[0].text === "你好世界");
+  const full = input => query(input, ctxFull).candidates;
+  check("全拼 nihaoshijie -> 你好世界", full("nihaoshijie")[0].text === "你好世界");
+  const wx = full("wanxiangpinyin")[0];
+  check("万象 Lite 整词及学习键", wx.text === "万象拼音" && wx.consumed === 14 &&
+        wx.segments.length === 1 && wx.segments[0].key === "wan xiang pin yin");
+  check("成词鼻音 ng", full("nghaode")[0].text === "嗯好的");
+  check("üè 归一化", full("luewei")[0].segments[0].key === "lve wei");
 
   // 双拼
   const r1 = query("nihkuijx");
@@ -69,37 +70,22 @@ async function main() {
   check("双拼 vshwrfmngshego -> 中华人民共和国",
         r2.candidates[0] && r2.candidates[0].text === "中华人民共和国");
 
-  // 模糊音: ui=shi, 但配置 z/zh... 用全拼引擎测 zhi/zi
-  const fuzzy = JSON.parse(Module.ccall("np_query", "string",
-                                        ["number", "string"],
-                                        [ctxFull, "zij"]));
-  // "zij" 不是合法输入切分(zi + j 死路), 换 "ziji": 自己/字迹...
-  const r3 = JSON.parse(Module.ccall("np_query", "string",
-                                     ["number", "string"],
-                                     [ctxFull, "ziji"]));
-  check("模糊音 ziji 候选含 自己(ziji) 或 字迹(zi ji)",
-        r3.candidates.some(c => c.text === "自己" || c.text === "字迹"));
+  check("自然码万象拼音", query("wjxdpnyn").candidates[0].text === "万象拼音");
+  check("自然码 ng 仍为 neng", query("ng").candidates[0].text === "能");
+  check("自然码 np 为 nun", query("np").candidates[0].text === "黁");
+  check("模糊音 z/zh", query("zi").candidates.some(c => c.segments[0].key === "zhi"));
 
   // 非法输入
   const r4 = query("Ni3");
   check("非法输入返回 error", r4.error !== undefined);
 
-  // 动态调频: 提交后排序翻转
-  const before = query("jinn");  // 双拼 jin nan? 用全拼引擎
-  const ji1 = JSON.parse(Module.ccall("np_query", "string",
-                                      ["number", "string"],
-                                      [ctxFull, "jinan"]));
-  const top1 = ji1.candidates[0].text;
-  // 提交另一个候选(取 segments 回传)
-  const other = ji1.candidates.find(c => c.text !== top1);
-  if (other) {
-    Module.ccall("np_commit", null, ["number", "string"],
-                 [ctxFull, JSON.stringify(other.segments)]);
-    const ji2 = JSON.parse(Module.ccall("np_query", "string",
-                                        ["number", "string"],
-                                        [ctxFull, "jinan"]));
-    check("调频: 提交后候选翻转", ji2.candidates[0].text === other.text);
-  }
+  // 动态调频
+  const before = full("jinan");
+  const other = before.find(c => c.text === "极难");
+  check("济南先于极难", before[0].text === "济南" && other);
+  Module.ccall("np_commit", null, ["number", "string"],
+               [ctxFull, JSON.stringify(other.segments)]);
+  check("提交后候选翻转", full("jinan")[0].text === other.text);
 
   // 自造词 + 导出/重载
   Module.ccall("np_learn_word", null, ["number", "string", "string"],
@@ -124,55 +110,19 @@ async function main() {
   check("np_segment 双拼恒 2 键一站",
         JSON.stringify(seg2.boundaries) === "[0,2,4,6,8]");
 
-  // ---- bigram 语言模型（词格整句解码）----
-  const lmPath = path.join(__dirname, "../data/naive_pinyin.bigram.bin");
-  if (fs.existsSync(lmPath)) {
-    const lmData = fs.readFileSync(lmPath);
-    const ctxLm = Module.ccall("np_create", "number", ["string"], ["{}"]);
-    const lmPtr = Module._malloc(dictData.length);
-    Module.HEAPU8.set(dictData, lmPtr);
-    Module.ccall("np_load_dict", "number",
-                 ["number", "number", "number"],
-                 [ctxLm, lmPtr, dictData.length]);
-    Module._free(lmPtr);
-    const lmPtr2 = Module._malloc(lmData.length);
-    Module.HEAPU8.set(lmData, lmPtr2);
-    const lmOk = Module.ccall("np_load_lm", "number",
-                              ["number", "number", "number"],
-                              [ctxLm, lmPtr2, lmData.length]);
-    Module._free(lmPtr2);
-    check("np_load_lm ok", lmOk === 1);
-
-    const withLm = JSON.parse(Module.ccall("np_query", "string",
-                                           ["number", "string"],
-                                           [ctxLm, "jintiandetianqihenhao"]));
-    check("LM 整句 今天的天气很好",
-          withLm.candidates[0] && withLm.candidates[0].text === "今天的天气很好");
-    // 坏表拒绝后引擎仍可用（退回 unigram 解码）
-    const ctxBad = Module.ccall("np_create", "number", ["string"], ["{}"]);
-    const badDictPtr = Module._malloc(dictData.length);
-    Module.HEAPU8.set(dictData, badDictPtr);
-    Module.ccall("np_load_dict", "number",
-                 ["number", "number", "number"],
-                 [ctxBad, badDictPtr, dictData.length]);
-    Module._free(badDictPtr);
-    const badPtr = Module._malloc(4);
-    Module.HEAPU8.set(new Uint8Array([1, 2, 3, 4]), badPtr);
-    const badOk = Module.ccall("np_load_lm", "number",
-                               ["number", "number", "number"],
-                               [ctxBad, badPtr, 4]);
-    Module._free(badPtr);
-    check("np_load_lm 拒绝坏表", badOk === 0);
-    const badQuery = JSON.parse(Module.ccall("np_query", "string",
-                                             ["number", "string"],
-                                             [ctxBad, "nihaoshijie"]));
-    check("坏表回退 unigram 不崩溃",
-          badQuery.candidates && badQuery.candidates.length > 0);
-    Module.ccall("np_destroy", null, ["number"], [ctxLm]);
-    Module.ccall("np_destroy", null, ["number"], [ctxBad]);
-  } else {
-    console.log("SKIP  LM 测试（data/naive_pinyin.bigram.bin 不存在, 先 make lm-download lm）");
-  }
+  // 使用确实依赖跨词搭配的输入，验证同一上下文切换和清空模型。
+  const sentence = "wokuaibuzouguolai";
+  const plain = full(sentence);
+  const lmData = fs.readFileSync(path.join(__dirname, "../data/wanxiang.gram.bin"));
+  const lmPtr = Module._malloc(lmData.length);
+  Module.HEAPU8.set(lmData, lmPtr);
+  check("加载万象搭配模型", Module._np_load_lm(ctxFull, lmPtr, lmData.length) === 1);
+  check("快步走的搭配改变首选", plain[0].text !== "我快步走过来" &&
+        full(sentence)[0].text === "我快步走过来");
+  check("整句 今天的天气很好", full("jintiandetianqihenhao")[0].text === "今天的天气很好");
+  check("拒绝截断的模型", Module._np_load_lm(ctxFull, lmPtr, lmData.length - 1) === 0);
+  Module._free(lmPtr);
+  check("坏表回退 unigram", JSON.stringify(full(sentence)) === JSON.stringify(plain));
 
   Module.ccall("np_destroy", null, ["number"], [ctx]);
   Module.ccall("np_destroy", null, ["number"], [ctxFull]);

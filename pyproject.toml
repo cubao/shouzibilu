@@ -29,7 +29,7 @@ wheel.license-files = ["LICENSE", "NOTICE.md", "third_party/nanobind-LICENSE.txt
   "third_party/fast_float/LICENSE", "third_party/mio/LICENSE",
   "third_party/unordered_dense/LICENSE", "third_party/yyjson/LICENSE"]
 sdist.exclude = ["macos", ".nojekyll", ".github", "npm", "wasm/*.wasm", "wasm/*.js", "wasm/*.mjs", "AGENTS.md", "discussion.md", "*.html", "*.js"]
-sdist.include = ["data/naive_pinyin.dict.txt", "data/naive_pinyin.bigram.bin", "wasm/ziranma.json", "data/keyboard-layouts.json"]
+sdist.include = ["data/naive_pinyin.dict.txt", "data/wanxiang.gram.bin", "wasm/ziranma.json", "data/keyboard-layouts.json"]
 
 # Native runners can exercise the installed terminal as well as the extension.
 [tool.cibuildwheel]

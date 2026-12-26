@@ -1,10 +1,9 @@
 // 词典：音节 key 的 trie + 候选列表
 #pragma once
 
-#include <memory>
-#include <string>
 #include <cstdint>
-#include <unordered_map>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace naive_pinyin {
@@ -20,9 +19,22 @@ struct DictEntry {
 // 如 "ni hao\t你好:758,尼号:490"
 class Dict {
  public:
+  Dict() = default;
+  Dict(const Dict&) = delete;
+  Dict& operator=(const Dict&) = delete;
+  Dict(Dict&&) = default;
+  Dict& operator=(Dict&&) = default;
+
   struct Node {
-    std::unordered_map<std::string, std::unique_ptr<Node>> children;
+    // 绝大多数节点没有或只有少数子节点。按音节排序、连续存放，
+    // 避免为每个前缀单独分配哈希桶及键值对。
+    explicit Node(std::string_view name = {}) : syllable(name) {}
+    std::string syllable;
+    std::vector<Node> children;
     std::vector<DictEntry> entries;  // 按分数降序
+
+    const Node* FindChild(std::string_view name) const;
+    Node* EnsureChild(std::string_view name);
   };
 
   bool Load(const char* data, size_t size);
@@ -46,6 +58,7 @@ class Dict {
   size_t num_entries() const { return num_entries_; }
 
  private:
+  Node* EnsurePath(std::string_view key);
   Node root_;
   int max_key_length_ = 1;
   size_t num_entries_ = 0;

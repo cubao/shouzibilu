@@ -40,11 +40,20 @@ function assert(cond, msg) {
   assert(r2.candidates[0].text === "中华人民共和国",
          "双拼长词 -> " + r2.candidates[0].text);
 
-  // 调频: jnnj = 济南(自然码)
-  const before = engine.query("jnnj").candidates;
-  const other = before.find(c => c.text !== before[0].text);
+  const wx = engine.query("wjxdpnyn").candidates[0];
+  strict.equal(wx.text, "万象拼音");
+  strict.equal(wx.consumed, 8);
+  strict.deepEqual(wx.segments, [{key: "wan xiang pin yin", word: "万象拼音"}]);
+  const sentence = "wokybuzbgoll";
+  assert(engine.query(sentence).candidates[0].text === "我快步走过来",
+         "默认加载万象词典和搭配模型");
+
+  // 调频: jinj = 济南(自然码)
+  const before = engine.query("jinj").candidates;
+  strict.equal(before[0].text, "济南");
+  const other = before.find(c => c.text === "极难");
   engine.commit(other.segments);
-  const after = engine.query("jnnj").candidates;
+  const after = engine.query("jinj").candidates;
   assert(after[0].text === other.text,
          `调频 ${other.text} 登顶`);
 
@@ -118,11 +127,13 @@ function assert(cond, msg) {
   state = editor.step({ text: longText, start: 0, key: "x" });
   assert(state.text === longText.slice(1), "长文档经堆传递，不占 ccall 栈");
   editor.destroy();
-  assert(engine.loadBundledLm(), "加载包内语言模型");
   const tied = engine.query("thpjkhue").candidates.slice(3, 6);
   assert(tied.map(c => c.text).join(" ") === "汤盘康摄 汤盘抗社 汤盘扛设" &&
          tied.every(c => c.score === tied[0].score), "同分词格路径的数字键与原生端一致");
   assert(!engine.loadLm(new Uint8Array()), "加载模型后传入空表会回退");
+  strict.notEqual(engine.query(sentence).candidates[0].text, "我快步走过来");
+  assert(engine.loadBundledLm(), "重新加载包内搭配模型");
+  strict.equal(engine.query(sentence).candidates[0].text, "我快步走过来");
   engine.destroy();
 
   const microsoft = await createEngine({shuangpin: "microsoft"},

@@ -23,14 +23,19 @@ const char* np_shuangpin_schemes() {
       yyjson_mut_obj_add_str(doc, entry, "name", s.name.c_str());
       yyjson_mut_obj_add_str(doc, entry, "label", s.label.c_str());
       yyjson_mut_val* initials = yyjson_mut_obj_add_obj(doc, entry, "initials");
-      for (const auto& [initial, key] : s.initials)
-        yyjson_mut_obj_add_str(doc, initials, std::string(1, key).c_str(), initial.c_str());
+      // The strings in the scheme are static. Give the one-byte object keys
+      // their own storage too, until the whole array has been serialized.
+      for (const auto& [initial, key] : s.initials) {
+        yyjson_mut_obj_add(initials, yyjson_mut_strncpy(doc, &key, 1),
+                           yyjson_mut_str(doc, initial.c_str()));
+      }
       yyjson_mut_val* finals = yyjson_mut_obj_add_obj(doc, entry, "finals");
-      for (const auto& [final, key] : s.finals)
-      {
-        std::string key_name(1, key);
-        yyjson_mut_val* values = yyjson_mut_obj_get(finals, key_name.c_str());
-        if (!values) values = yyjson_mut_obj_add_arr(doc, finals, key_name.c_str());
+      for (const auto& [final, key] : s.finals) {
+        yyjson_mut_val* values = yyjson_mut_obj_getn(finals, &key, 1);
+        if (!values) {
+          values = yyjson_mut_arr(doc);
+          yyjson_mut_obj_add(finals, yyjson_mut_strncpy(doc, &key, 1), values);
+        }
         yyjson_mut_arr_add_str(doc, values, final.c_str());
       }
     }
@@ -60,12 +65,6 @@ int np_load_dict(void* ctx, const char* buf, int len) {
 int np_load_lm(void* ctx, const char* buf, int len) {
   if (!ctx) return 0;
   return static_cast<EngineImpl*>(ctx)->LoadLm(
-      buf, len > 0 ? static_cast<size_t>(len) : 0);
-}
-
-int np_load_trigram(void* ctx, const char* buf, int len) {
-  if (!ctx) return 0;
-  return static_cast<EngineImpl*>(ctx)->LoadTrigram(
       buf, len > 0 ? static_cast<size_t>(len) : 0);
 }
 

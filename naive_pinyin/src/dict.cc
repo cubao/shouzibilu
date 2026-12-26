@@ -8,7 +8,6 @@
 #include <string_view>
 
 #include <fast_float/fast_float.h>
-#include <ankerl/unordered_dense.h>
 
 namespace naive_pinyin {
 
@@ -67,70 +66,86 @@ int ParseScore(const char* begin, const char* end) {
   return static_cast<int>(std::clamp(std::lround(parsed), 0L, 1000L));
 }
 
-// 按空格切分音节 key。
-std::vector<std::string> SplitKey(const char* begin, const char* end) {
-  std::vector<std::string> syllables;
-  const char* p = begin;
-  while (p < end) {
-    while (p < end && *p == ' ') ++p;
-    const char* s = p;
-    while (p < end && *p != ' ') ++p;
-    if (p > s) syllables.emplace_back(s, p - s);
-  }
-  return syllables;
+bool BeforeSyllable(const Dict::Node& child, std::string_view name) {
+  return child.syllable < name;
+}
+
+std::string_view NextSyllable(std::string_view& key) {
+  while (!key.empty() && key.front() == ' ') key.remove_prefix(1);
+  auto syllable = key.substr(0, key.find(' '));
+  key.remove_prefix(syllable.size());
+  return syllable;
 }
 
 }  // namespace
 
+const Dict::Node* Dict::Node::FindChild(std::string_view name) const {
+  auto it = std::lower_bound(children.begin(), children.end(), name, BeforeSyllable);
+  return it != children.end() && it->syllable == name ? &*it : nullptr;
+}
+
+Dict::Node* Dict::Node::EnsureChild(std::string_view name) {
+  // 内置词典已按拼音排序，同一前缀只需检查最后一个子节点。
+  if (children.empty() || children.back().syllable < name) {
+    children.emplace_back(name);
+    return &children.back();
+  }
+  if (children.back().syllable == name) return &children.back();
+  // 自定义词典、学习和二进制缓存没有顺序约束。
+  auto it = std::lower_bound(children.begin(), children.end(), name, BeforeSyllable);
+  if (it == children.end() || it->syllable != name) it = children.emplace(it, name);
+  return &*it;
+}
+
+Dict::Node* Dict::EnsurePath(std::string_view key) {
+  Node* node = &root_;
+  int depth = 0;
+  while (!key.empty()) {
+    auto syllable = NextSyllable(key);
+    if (syllable.empty()) break;
+    node = node->EnsureChild(syllable);
+    ++depth;
+  }
+  max_key_length_ = std::max(max_key_length_, depth);
+  return depth ? node : nullptr;
+}
+
 void Dict::AddEntry(const std::string& key, const std::string& word, int score,
                     bool sentence_excluded) {
-  std::vector<std::string> syllables = SplitKey(
-      key.data(), key.data() + key.size());
-  if (syllables.empty()) return;
-
-  Node* node = &root_;
-  for (const std::string& syl : syllables) {
-    auto& child = node->children[syl];
-    if (!child) child = std::make_unique<Node>();
-    node = child.get();
-  }
-  if (static_cast<int>(syllables.size()) > max_key_length_) {
-    max_key_length_ = static_cast<int>(syllables.size());
-  }
+  Node* node = EnsurePath(key);
+  if (!node) return;
 
   // 已存在则更新分数，保持降序。
   auto& entries = node->entries;
   for (auto& e : entries) {
     if (e.word == word) {
+      e.sentence_excluded = e.sentence_excluded || sentence_excluded;
       if (score > e.score) {
         e.score = score;
-        e.sentence_excluded = e.sentence_excluded || sentence_excluded;
         std::stable_sort(entries.begin(), entries.end(),
-                  [](const DictEntry& a, const DictEntry& b) {
-                    return a.score > b.score;
-                  });
+                         [](const DictEntry& a, const DictEntry& b) {
+                           return a.score > b.score;
+                         });
       }
-      e.sentence_excluded = e.sentence_excluded || sentence_excluded;
       return;
     }
   }
   entries.push_back({word, score, sentence_excluded});
   std::stable_sort(entries.begin(), entries.end(),
-            [](const DictEntry& a, const DictEntry& b) {
-              return a.score > b.score;
-            });
+                   [](const DictEntry& a, const DictEntry& b) {
+                     return a.score > b.score;
+                   });
   ++num_entries_;
 }
 
 bool Dict::HasEntry(const std::string& key, const std::string& word) const {
-  std::vector<std::string> syllables = SplitKey(
-      key.data(), key.data() + key.size());
-  if (syllables.empty()) return false;
   const Node* node = &root_;
-  for (const std::string& syl : syllables) {
-    auto it = node->children.find(syl);
-    if (it == node->children.end()) return false;
-    node = it->second.get();
+  std::string_view rest = key;
+  while (!rest.empty()) {
+    auto syllable = NextSyllable(rest);
+    if (syllable.empty()) break;
+    node = node->FindChild(syllable);
+    if (!node) return false;
   }
   for (const auto& e : node->entries) {
     if (e.word == word) return true;
@@ -148,31 +163,15 @@ bool Dict::Load(const char* data, size_t size) {
         std::memchr(p, '\n', end - p));
     if (!line_end) line_end = end;
 
-    // 跳过注释与空行
-    if (p == line_end || *p == '#') {
-      p = line_end + 1;
-      continue;
-    }
+    const char* line = p;
+    p = line_end < end ? line_end + 1 : end;
+    if (line == line_end || *line == '#') continue;
 
     const char* tab = static_cast<const char*>(
-        std::memchr(p, '\t', line_end - p));
-    if (!tab) {
-      p = line_end + 1;
-      continue;  // 格式错误的行静默跳过
-    }
+        std::memchr(line, '\t', line_end - line));
+    if (!tab) continue;
 
-    std::vector<std::string> syllables = SplitKey(p, tab);
-    if (!syllables.empty()) {
-      Node* node = &root_;
-      for (const std::string& syl : syllables) {
-        auto& child = node->children[syl];
-        if (!child) child = std::make_unique<Node>();
-        node = child.get();
-      }
-      if (static_cast<int>(syllables.size()) > max_key_length_) {
-        max_key_length_ = static_cast<int>(syllables.size());
-      }
-
+    if (Node* node = EnsurePath(std::string_view(line, tab - line))) {
       // 解析 词:分数,词:分数,...
       auto& entries = node->entries;
       const char* q = tab + 1;
@@ -188,15 +187,16 @@ bool Dict::Load(const char* data, size_t size) {
         int score = ParseScore(colon + 1, score_end);
         entries.push_back({std::string(q, colon - q), score, excluded});
         ++num_entries_;
+        if (comma == line_end) break;
         q = comma + 1;
       }
-      // 文件内已按分数降序生成，但保险起见再排一次。
-      std::stable_sort(entries.begin(), entries.end(),
-                [](const DictEntry& a, const DictEntry& b) {
-                  return a.score > b.score;
-                });
+      if (entries.size() > 1) {
+        std::stable_sort(entries.begin(), entries.end(),
+                         [](const DictEntry& a, const DictEntry& b) {
+                           return a.score > b.score;
+                         });
+      }
     }
-    p = line_end + 1;
   }
   return num_entries_ > 0;
 }
@@ -326,17 +326,9 @@ std::string Dict::SerializeBinary(uint64_t source_fingerprint) const {
     int32_t score = 0;
     uint32_t flags = 0;
   };
-  std::vector<const Node*> nodes;
-  std::function<void(const Node*)> collect = [&](const Node* node) {
-    nodes.push_back(node);
-    for (const auto& [key, child] : node->children) collect(child.get());
-  };
-  collect(&root_);
-
-  ankerl::unordered_dense::map<const Node*, uint32_t> indexes;
-  indexes.reserve(nodes.size());
-  for (uint32_t i = 0; i < nodes.size(); ++i) indexes[nodes[i]] = i;
-  std::vector<NodeRecord> node_records(nodes.size());
+  // Assign child indexes in breadth-first order, in the same pass as serialization.
+  std::vector<const Node*> nodes{&root_};
+  std::vector<NodeRecord> node_records;
   std::vector<ChildRecord> child_records;
   std::vector<EntryRecord> entry_records;
   std::string blob;
@@ -347,11 +339,13 @@ std::string Dict::SerializeBinary(uint64_t source_fingerprint) const {
   };
   for (uint32_t i = 0; i < nodes.size(); ++i) {
     const Node* node = nodes[i];
+    node_records.emplace_back();
     node_records[i].child_begin = static_cast<uint32_t>(child_records.size());
     node_records[i].entry_begin = static_cast<uint32_t>(entry_records.size());
-    for (const auto& [key, child] : node->children) {
-      auto [key_offset, key_length] = add_string(key);
-      child_records.push_back({key_offset, key_length, indexes.at(child.get())});
+    for (const auto& child : node->children) {
+      auto [key_offset, key_length] = add_string(child.syllable);
+      child_records.push_back({key_offset, key_length, static_cast<uint32_t>(nodes.size())});
+      nodes.push_back(&child);
     }
     node_records[i].child_count = static_cast<uint32_t>(child_records.size()) -
                                   node_records[i].child_begin;

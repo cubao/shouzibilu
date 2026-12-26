@@ -86,11 +86,7 @@ bool EngineImpl::LoadDictFile(const std::string& path,
 }
 
 bool EngineImpl::LoadLm(const char* data, size_t size) {
-  return bigram_.Load(data, size);
-}
-
-bool EngineImpl::LoadTrigram(const char* data, size_t size) {
-  return trigram_.Load(data, size);
+  return grammar_.Load(data, size);
 }
 
 void EngineImpl::Commit(const std::string& segments_json) {
@@ -130,9 +126,8 @@ std::vector<MatchCandidate> EngineImpl::Lookup(const std::string& input,
                   &user_freq_);
   auto options = config_.lattice;
   options.opens_sentence = opens_sentence;
-  if (options.enabled && !bigram_.empty()) {
-    matcher.SetLm(&bigram_, trigram_.empty() ? nullptr : &trigram_,
-                  &options);
+  if (options.enabled && !grammar_.empty()) {
+    matcher.SetLm(&grammar_, &options);
   }
   return matcher.Match(input);
 }

@@ -28,17 +28,15 @@ function loadBundledDict() {
   return fs.readFileSync(path.join(__dirname, "naive_pinyin.dict.txt"));
 }
 
-// Node 下读取包内 bigram 语言模型（可选，词格整句解码）。
-// 浏览器请自行 fetch（如 `@cubao/naive-pinyin/naive_pinyin.bigram.bin`）
-// 后传给 engine.loadLm()。
+// Node 读取包内模型。浏览器从同一版本的静态资源加载。
 function loadBundledLm() {
   if (typeof window !== "undefined") {
     throw new Error(
-      "浏览器环境请 fetch bigram 表后传给 engine.loadLm(data)");
+      "浏览器环境请 fetch wanxiang.gram.bin 后传给 engine.loadLm(data)");
   }
   const fs = require("fs");
   const path = require("path");
-  return fs.readFileSync(path.join(__dirname, "naive_pinyin.bigram.bin"));
+  return fs.readFileSync(path.join(__dirname, "wanxiang.gram.bin"));
 }
 
 class Engine {
@@ -52,9 +50,20 @@ class Engine {
   // dictData: Uint8Array/Buffer（缺省时 Node 自动读包内词典）
   static async create(config = {}, dictData) {
     const M = await loadModule();
-    if (!dictData) dictData = loadBundledDict();
-    const ctx = require("./ime-editor.js").createContext(M, config, dictData);
-    return new Engine(M, ctx);
+    const bundled = dictData == null;
+    const ctx = require("./ime-editor.js").createContext(M, config, dictData ?? loadBundledDict());
+    const engine = new Engine(M, ctx);
+    if (bundled && config.lattice !== false) {
+      try {
+        engine.loadBundledLm();
+      } catch (e) {
+        if (e.code !== "ENOENT") {
+          engine.destroy();
+          throw e;
+        }
+      }
+    }
+    return engine;
   }
 
   // { input, candidates: [{text, consumed, score, segments:[{key,word}]}] }
@@ -92,13 +101,12 @@ class Engine {
     return JSON.parse(s);
   }
 
-  // 加载 bigram 语言模型（MSNG v1 表，可选）。成功返回 true；失败返回
-  // false 且引擎保持无语言模型的 unigram 解码（行为与从前一致）。
+  // 加载万象紧凑搭配模型，失败时退回 unigram 解码。
   loadLm(data) {
     return require("./ime-editor.js").loadBytes(this.M, this.ctx, this.M._np_load_lm, data);
   }
 
-  // Node 快捷方式：加载包内 bigram 表。浏览器请 fetch 后用 loadLm()。
+  // Node 快捷方式：加载包内万象搭配表。浏览器请 fetch 后用 loadLm()。
   loadBundledLm() {
     return this.loadLm(loadBundledLm());
   }

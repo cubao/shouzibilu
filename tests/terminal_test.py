@@ -134,6 +134,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "missing value" in cli("--keyboard-layout", success=False)
     assert "unknown" in cli("--layout", "missing.json", success=False)
 
+    # Exercise both embedded resources through the actual terminal editor.
+    path.write_bytes(b"")
+    edit([path], b"iwanxiangpinyin wokuaibuzouguolai \x1b:wq\r")
+    assert path.read_text() == "万象拼音我快步走过来"
+
     # Fuzzy pairs reach the bundled engine from both the flag and the environment.
     path.write_bytes(b"")
     edit(["--fuzzy", "z/zh", path], b"izi \x1b:wq\r")

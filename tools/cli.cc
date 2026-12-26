@@ -1,14 +1,12 @@
 // naive_pinyin 命令行查询工具（native 调试用）
 //
 // 用法:
-//   cli [--lm <bigram文件>] [--trigram <trigram文件>]
+//   cli [--lm <搭配模型>]
 //       <dict文件> [config.json]           进入 REPL
 //   cli [...] <dict文件> [config.json] <输入...>  直接查询
 //
 // 例:
-//   ./build/native/cli data/naive_pinyin.dict.txt '{}' nihaoshijie
-//   ./build/native/cli --lm data/msime-bigram.bin \
-//       data/naive_pinyin.dict.txt '{}' nihaoshijie
+//   cli --lm data/wanxiang.gram.bin data/naive_pinyin.dict.txt '{}' wanxiangpinyin
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -37,7 +35,7 @@ std::string ReadFile(const char* path, const char* what) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string lm_path, trigram_path;
+  std::string lm_path;
   int positional = 0;
   const char* dict_path = nullptr;
   std::string config;
@@ -48,8 +46,6 @@ int main(int argc, char** argv) {
     const std::string arg = argv[i];
     if (arg == "--lm" && i + 1 < argc) {
       lm_path = argv[++i];
-    } else if (arg == "--trigram" && i + 1 < argc) {
-      trigram_path = argv[++i];
     } else if (positional == 0) {
       dict_path = argv[i];
       ++positional;
@@ -62,7 +58,7 @@ int main(int argc, char** argv) {
     }
   }
   if (!dict_path) {
-    std::fprintf(stderr, "usage: %s [--lm <bigram>] [--trigram <trigram>] "
+    std::fprintf(stderr, "usage: %s [--lm <wanxiang.gram.bin>] "
                          "<dict> [config.json] [input...]\n",
                  argv[0]);
     return 1;
@@ -80,26 +76,17 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "dict load failed\n");
     return 1;
   }
-  std::fprintf(stderr, "dict loaded: %.1f MB\n",
+  std::fprintf(stderr, "dict loaded: %.1f MiB\n",
                dict_data.size() / 1024.0 / 1024.0);
 
   auto* impl = static_cast<naive_pinyin::EngineImpl*>(engine.get());
   if (!lm_path.empty()) {
-    std::string lm = ReadFile(lm_path.c_str(), "bigram");
+    std::string lm = ReadFile(lm_path.c_str(), "grammar");
     if (!impl->LoadLm(lm.data(), lm.size())) {
-      std::fprintf(stderr, "bigram load failed\n");
+      std::fprintf(stderr, "grammar load failed\n");
       return 1;
     }
-    std::fprintf(stderr, "bigram loaded: %.1f MB\n",
-                 lm.size() / 1024.0 / 1024.0);
-  }
-  if (!trigram_path.empty()) {
-    std::string lm = ReadFile(trigram_path.c_str(), "trigram");
-    if (!impl->LoadTrigram(lm.data(), lm.size())) {
-      std::fprintf(stderr, "trigram load failed\n");
-      return 1;
-    }
-    std::fprintf(stderr, "trigram loaded: %.1f MB\n",
+    std::fprintf(stderr, "grammar loaded: %.1f MiB\n",
                  lm.size() / 1024.0 / 1024.0);
   }
 
